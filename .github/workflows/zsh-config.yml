@@ -51,9 +51,9 @@ jobs:
             esac
           done
 
-  # Each portability job has its own group per ref, so a newer run cancels the
-  # older run's job; see the PR description for how this differs from the old
-  # workflow-level group.
+  # Each platform job has its own group per ref, so a newer run cancels the
+  # older run's job. The two aggregators have no group, so an older run cannot
+  # cancel a newer run's gate.
   macos:
     name: macOS 15
     runs-on: macos-15
@@ -161,9 +161,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-    concurrency:
-      group: portability-startup-portability-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - name: Require every platform
         env:
@@ -184,9 +181,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 1
     permissions: {}
-    concurrency:
-      group: portability-gate-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - name: Check required job results
         if: ${{ always() }}
@@ -230,7 +224,7 @@ jobs:
             esac
           done
 
-  # Optional. See "Opt in to a gate-passed comment" in required-gate.md.
+  # Optional. See "Opt in to a gate-passed comment" in https://github.com/nisavid/pipelines/blob/bd204d966a8640fd0f15cd4c9f5350d8d173934c/docs/github-actions/required-gate.md#opt-in-to-a-gate-passed-comment
   gate-passed:
     needs: [required]
     if: >-
