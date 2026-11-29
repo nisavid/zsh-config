@@ -7,6 +7,14 @@ on:
     branches:
       - main
 
+# One group per workflow, event, and ref. A run that enters the group cancels
+# the whole run already in it, not job by job. GitHub does not guarantee which
+# of two runs queued close together enters last, so this does not guarantee
+# that the newer run is the one that survives.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions: {}
 
 jobs:
@@ -51,18 +59,12 @@ jobs:
             esac
           done
 
-  # Each platform job has its own group per ref, so a newer run cancels the
-  # older run's job. The two aggregators have no group, so an older run cannot
-  # cancel a newer run's gate.
   macos:
     name: macOS 15
     runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: read
-    concurrency:
-      group: portability-macos-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - name: Check out configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -78,9 +80,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    concurrency:
-      group: portability-debian-${{ github.ref }}
-      cancel-in-progress: true
     container:
       image: debian:bookworm-slim@sha256:63a496b5d3b99214b39f5ed70eb71a61e590a77979c79cbee4faf991f8c0783e
     steps:
@@ -109,9 +108,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-    concurrency:
-      group: portability-ubuntu-${{ github.ref }}
-      cancel-in-progress: true
     steps:
       - name: Install Zsh
         run: |
@@ -132,9 +128,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    concurrency:
-      group: portability-cachyos-${{ github.ref }}
-      cancel-in-progress: true
     container:
       image: cachyos/cachyos:latest@sha256:404ade704611732614fb8913b4a4663e39d39e7c5f1c3f91f422149a6041d97c
     steps:
