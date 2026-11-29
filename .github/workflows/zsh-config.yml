@@ -1,4 +1,4 @@
-name: Zsh configuration portability
+name: Zsh configuration
 
 on:
   pull_request:
@@ -7,18 +7,62 @@ on:
     branches:
       - main
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
+  cog_check_job:
+    runs-on: ubuntu-latest
+    name: check conventional commit compliance
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # Check contributor commits on PRs and the pushed revision on pushes.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Conventional commit check
+        uses: cocogitto/cocogitto-action@c7a74f5406bab86da17da0f0e460a69f8219a68c # v3
+
+  commits-gate:
+    name: Conventional commits gate
+    needs: [cog_check_job]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Check required job results
+        if: ${{ always() }}
+        shell: sh
+        working-directory: .
+        env:
+          NEEDS_RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          printf 'Needed job results: %s\n' "$NEEDS_RESULTS"
+          remaining=$NEEDS_RESULTS
+          while :; do
+            case "$remaining" in
+              success) exit 0 ;;
+              success,*) remaining=${remaining#*,} ;;
+              *) exit 1 ;;
+            esac
+          done
+
+  # Each platform job has its own group per ref, so a newer run cancels the
+  # older run's job. The two aggregators have no group, so an older run cannot
+  # cancel a newer run's gate.
   macos:
     name: macOS 15
     runs-on: macos-15
     timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: portability-macos-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - name: Check out configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -32,6 +76,11 @@ jobs:
     name: Debian bookworm minimal
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: portability-debian-${{ github.ref }}
+      cancel-in-progress: true
     container:
       image: debian:bookworm-slim@sha256:63a496b5d3b99214b39f5ed70eb71a61e590a77979c79cbee4faf991f8c0783e
     steps:
@@ -58,6 +107,11 @@ jobs:
     name: Ubuntu 24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: portability-ubuntu-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - name: Install Zsh
         run: |
@@ -76,6 +130,11 @@ jobs:
     name: CachyOS amd64
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+    concurrency:
+      group: portability-cachyos-${{ github.ref }}
+      cancel-in-progress: true
     container:
       image: cachyos/cachyos:latest@sha256:404ade704611732614fb8913b4a4663e39d39e7c5f1c3f91f422149a6041d97c
     steps:
@@ -100,6 +159,8 @@ jobs:
       - cachyos
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Require every platform
         env:
@@ -113,7 +174,7 @@ jobs:
           test "$UBUNTU_RESULT" = success
           test "$CACHYOS_RESULT" = success
 
-  required:
+  portability-gate:
     name: Startup portability gate
     needs: [macos, debian, ubuntu, cachyos, startup-portability]
     if: ${{ always() }}
@@ -137,3 +198,88 @@ jobs:
               *) exit 1 ;;
             esac
           done
+
+  required:
+    name: All gates
+    needs: [commits-gate, portability-gate]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Check required job results
+        if: ${{ always() }}
+        shell: sh
+        working-directory: .
+        env:
+          NEEDS_RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          printf 'Needed job results: %s\n' "$NEEDS_RESULTS"
+          remaining=$NEEDS_RESULTS
+          while :; do
+            case "$remaining" in
+              success) exit 0 ;;
+              success,*) remaining=${remaining#*,} ;;
+              *) exit 1 ;;
+            esac
+          done
+
+  # Optional. See "Opt in to a gate-passed comment" in https://github.com/nisavid/pipelines/blob/bd204d966a8640fd0f15cd4c9f5350d8d173934c/docs/github-actions/required-gate.md#opt-in-to-a-gate-passed-comment
+  gate-passed:
+    needs: [required]
+    if: >-
+      needs.required.result == 'success' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    continue-on-error: true
+    timeout-minutes: 1
+    concurrency:
+      group: gate-passed-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+      cancel-in-progress: false
+    steps:
+      - name: Comment on the pull request
+        shell: bash
+        working-directory: .
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN # Use this job's GITHUB_TOKEN.
+
+          marker="<!-- gate-passed:$PR_HEAD_SHA -->"
+          body=$(printf "All gates in this run passed at %s. Check the pull request's merge status separately, including app checks and gates outside this run.\n\n%s" "${PR_HEAD_SHA:0:7}" "$marker")
+
+          comments="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
+          existing=$(gh api --paginate --slurp "$comments?per_page=100" |
+            jq -r --arg sha "$PR_HEAD_SHA" --arg marker "$marker" '
+              def legacy_comment($lines):
+                "<!-- gate-passed:" as $prefix | ":\($sha) -->" as $suffix |
+                ($lines[2] // "") as $line |
+                ($line | ltrimstr($prefix) | rtrimstr($suffix)) as $gate |
+                ($line | startswith($prefix) and endswith($suffix)) and
+                ($lines[1] == "") and
+                ($lines[0] == "\($gate) passed at \($sha[0:7]).");
+              first(.[][] | select(.user.login == "github-actions[bot]") |
+                ((.body // "") | split("\n")) as $lines |
+                select(($lines | index($marker)) != null or legacy_comment($lines)) | true) // empty
+            ')
+          current_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.head.sha // empty')
+          if [[ -z "$current_head" ]]; then
+            printf 'Could not read the current pull request head.\n' >&2
+            exit 1
+          fi
+          if [[ "$current_head" != "$PR_HEAD_SHA" ]]; then
+            printf 'Skipping comment for %s. Pull request head is %s.\n' "$PR_HEAD_SHA" "$current_head"
+            exit 0
+          fi
+
+          if [[ -z "$existing" ]]; then
+            gh api --silent --method POST "$comments" -f "body=$body"
+          fi
