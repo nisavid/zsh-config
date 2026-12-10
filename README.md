@@ -371,10 +371,11 @@ so the same configuration works on macOS, Linux, and WSL2 without embedded
 machine paths.
 
 The required test suite is hermetic: it owns its home directories, renderers,
-completion state, `manpath`, and Git repositories. It requires Zsh 5.9 or newer,
-Git, and standard Unix tools (`cat`, `chmod`, `cp`, `env`, `grep`, `ln`,
-`mkdir`, `mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`, `touch`, `tr`, and
-`wc`). Run all five repository tests through the stable entrypoint:
+completion state, `manpath`, and Git repositories. It requires Zsh 5.9 or newer
+with the `zsh/zpty`, `zsh/zselect`, and `zsh/datetime` modules, Git, and
+standard Unix tools (`cat`, `chmod`, `cmp`, `cp`, `env`, `grep`, `ln`, `mkdir`,
+`mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`, `sleep`, `touch`, `tr`, and
+`wc`). Run all seven repository tests through the stable entrypoint:
 
 ```shell
 zsh tests/run.zsh

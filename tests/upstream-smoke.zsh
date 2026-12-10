@@ -143,10 +143,13 @@ function drain_startup_output {
   setopt nounset err_return pipefail
   local name=$1
   local output=$2
-  local chunk
 
-  while zpty -r "$name" chunk; do
-    print -rn -- "$chunk" >>"$output"
+  # Let zpty write the bytes itself. Zsh 5.9 returns the byte that `zpty -t`
+  # read ahead without its internal escaping, so a shell variable can hold a
+  # bare pattern token (0x88 or 0x91 from a split progress glyph) that makes
+  # printing the variable a fatal "bad pattern". Zsh 5.9.1 fixed zpty itself.
+  while zpty -r "$name" >>"$output"; do
+    :
   done
 }
 
