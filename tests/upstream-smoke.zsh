@@ -327,12 +327,13 @@ function run_startup {
   integer ticks=0
   local -F prompt_deadline=$(( startup_started + prompt_timeout_seconds ))
   while zpty -t "$name"; do
+    # Sleep first, so the guards below see output that arrived during the sleep.
+    sleep 0.05
     service_startup_output \
       "$name" "$output" "$compinit_prompt" "$compinit_prompts_answered"
     compinit_prompts_answered=$REPLY
     record_startup_progress "$output" "$timing"
     LC_ALL=C grep -Fq "$prompt_marker" "$output" 2>/dev/null && break
-    sleep 0.05
     if (( EPOCHREALTIME - startup_last_output >= prompt_idle_timeout_seconds )); then
       fail_startup "$name" "$output" \
         "interactive startup $ordinal produced no output for ${prompt_idle_timeout_seconds} seconds before reaching a prompt"
