@@ -14,7 +14,7 @@ fi
 readonly repo_root=${0:A:h:h}
 readonly zsh_bin=${commands[zsh]:A}
 PATH=/usr/bin:/bin
-readonly -a utilities=(env mktemp mkdir ln chmod grep wc sed sleep rm cp)
+readonly -a utilities=(env mktemp mkdir ln chmod grep wc sed sleep rm cp nproc uname)
 for utility in $utilities; do
   (( ${+commands[$utility]} )) ||
     { print -ru2 -- "upstream smoke evidence requires $utility"; exit 1 }
@@ -281,10 +281,11 @@ function run_evidence_case {
   setopt nounset err_return pipefail
   local name=$1 prompt_timeout=$2 scratch_name=${3:-$1}
   local max_ticks=${4:-200}
+  local -a idle_timeout=( ${5:+UPSTREAM_SMOKE_PROMPT_IDLE_TIMEOUT_SECONDS=$5} )
   mkdir -p -- "$tmpdir/$scratch_name-scratch" "$tmpdir/$name-evidence"
   env -i HOME=$tmpdir/home ZDOTDIR=$tmpdir/home PATH=$tmpdir/bin \
     TMPDIR=$tmpdir/$scratch_name-scratch UPSTREAM_SMOKE_PROMPT_TIMEOUT_SECONDS=$prompt_timeout \
-    UPSTREAM_SMOKE_EVIDENCE_DIR=$tmpdir/$name-evidence \
+    $idle_timeout UPSTREAM_SMOKE_EVIDENCE_DIR=$tmpdir/$name-evidence \
     "$zsh_bin" -f "$repo_root/tests/upstream-smoke.zsh" \
     >"$tmpdir/$name.stdout" 2>"$tmpdir/$name.stderr" &
   smoke_pid=$!
@@ -296,6 +297,42 @@ function run_evidence_case {
   done
   wait $smoke_pid || case_status=$?
   smoke_pid=0
+}
+
+# Check a retained timing record: a header, then one tab-separated record per
+# observed transcript growth, starting at zero bytes, with strictly growing
+# byte counts and non-decreasing elapsed seconds.
+function check_timing_record {
+  emulate -L zsh
+  setopt nounset err_return pipefail
+  local timing=$1 context=$2 final_transcript=${3-}
+  [[ -f $timing && ! -h $timing ]] || fail "$context must retain a regular timing record"
+  local -a lines fields
+  lines=( "${(@f)$(<"$timing")}" )
+  [[ $lines[1] == $'epoch_seconds\telapsed_seconds\ttranscript_bytes\tphase' ]] ||
+    fail "$context timing record must start with its header"
+  (( ${#lines} >= 3 )) || fail "$context timing record must show output arriving"
+  local line
+  integer previous_bytes=-1
+  local -F previous_elapsed=-1
+  for line in $lines[2,-1]; do
+    fields=( "${(@ps:\t:)line}" )
+    (( ${#fields} == 4 )) &&
+      [[ $fields[1] == <->.<-> && $fields[2] == <->.<-> && $fields[3] == <-> &&
+        $fields[4] == startup-<1-2>/* ]] ||
+      fail "$context timing record has a malformed line: $line"
+    (( fields[3] > previous_bytes && fields[2] >= previous_elapsed )) ||
+      fail "$context timing record must grow in bytes and time"
+    previous_bytes=$fields[3]
+    previous_elapsed=$fields[2]
+  done
+  [[ $lines[2] == *$'\t0.000\t0\t'* ]] ||
+    fail "$context timing record must start at zero bytes"
+  if [[ -n $final_transcript ]]; then
+    integer final_bytes=$(wc -c <"$final_transcript")
+    (( previous_bytes == final_bytes )) ||
+      fail "$context timing record must end at the transcript size $final_bytes; found $previous_bytes"
+  fi
 }
 
 run_evidence_case early 0
@@ -310,6 +347,10 @@ for ordinal in 1 2; do
     fail 'pre-startup failure must identify unavailable transcripts'
   [[ ! -e $tmpdir/early-evidence/startup-$ordinal.stdout ]] ||
     fail 'pre-startup failure must not invent a transcript'
+  grep -Fxq "startup_${ordinal}_timing=unavailable:not-produced" "$tmpdir/early-evidence/result.txt" ||
+    fail 'pre-startup failure must identify unavailable timing records'
+  [[ ! -e $tmpdir/early-evidence/startup-$ordinal.timing ]] ||
+    fail 'pre-startup failure must not invent a timing record'
 done
 grep -Fxq 'status=1' "$tmpdir/evidence/result.txt" ||
   fail 'startup failure must record status 1'
@@ -338,7 +379,31 @@ for gap in 'dependency_inventory=unavailable:not-collected' \
 done
 grep -Fxq 'zi_head_at_exit=unavailable:checkout-not-observed' "$tmpdir/early-evidence/result.txt" ||
   fail 'pre-startup failure must identify its unavailable Zi checkout'
+# The smoke runs under env -i with the fixture PATH, and GNU nproc honours
+# OMP_NUM_THREADS and OMP_THREAD_LIMIT, so ask nproc the same way.
+grep -Fxq "cpu_count=$(env -i PATH=$tmpdir/bin nproc)" "$tmpdir/success-evidence/result.txt" ||
+  fail 'successful smoke must record its available CPU count'
+grep -Fxq "uname=$(uname -srm)" "$tmpdir/success-evidence/result.txt" ||
+  fail 'successful smoke must record its kernel identity'
+expected_cpu_model=unavailable:not-reported
+if [[ -r /proc/cpuinfo ]] &&
+  cpuinfo_model=$(grep -m1 '^model name[[:blank:]]*: ' /proc/cpuinfo); then
+  expected_cpu_model=${cpuinfo_model#*: }
+fi
+grep -Fxq "cpu_model=$expected_cpu_model" "$tmpdir/success-evidence/result.txt" ||
+  fail 'successful smoke must record its CPU model'
 print -r -- 'upstream smoke available identity checks passed'
+
+for ordinal in 1 2; do
+  grep -Fxq "startup_${ordinal}_timing=available" "$tmpdir/success-evidence/result.txt" ||
+    fail "successful smoke must record startup_${ordinal}_timing=available"
+  check_timing_record "$tmpdir/success-evidence/startup-$ordinal.timing" \
+    "successful startup $ordinal" "$tmpdir/success-evidence/startup-$ordinal.stdout"
+done
+grep -Fxq 'startup_1_timing=available' "$tmpdir/evidence/result.txt" ||
+  fail 'startup failure must record its available timing record'
+check_timing_record "$tmpdir/evidence/startup-1.timing" 'failed startup 1'
+print -r -- 'upstream smoke timing record checks passed'
 
 # Retained native tail: 363 bytes, seven markers, and no final LF.
 {
@@ -490,6 +555,69 @@ if grep -Fq 'SMOKE_EXIT=clean' "$tmpdir/missing-completion-evidence/startup-1.st
 fi
 rm -f -- "$tmpdir/never-completion"
 print -r -- 'upstream smoke missing-completion deadline checks passed'
+
+cat >"$tmpdir/bin/zsh" <<'SH'
+#!/bin/sh
+if [ "$#" -ne 1 ] || [ "$1" != -i ]; then
+  printf '%s\n' "$0" >"${0%/*}/unexpected-call"
+  exit 97
+fi
+printf '%s\n' 'OFFLINE_SILENT_STARTUP_BEGIN'
+exec sleep 30
+SH
+integer guard_started=$SECONDS
+run_evidence_case idle 30 idle 200 1
+integer guard_elapsed=$(( SECONDS - guard_started ))
+[[ ! -e $tmpdir/bin/unexpected-call ]] || fail 'the idle fixture received an unexpected call'
+(( case_status == 1 )) || fail 'a silent startup must fail the smoke'
+(( guard_elapsed <= 8 )) ||
+  fail "a silent startup must fail at its idle timeout, not the overall timeout; elapsed $guard_elapsed seconds"
+grep -Fq 'interactive startup 1 produced no output for 1 seconds before reaching a prompt' \
+  "$tmpdir/idle.stderr" || fail 'a silent startup must explain its idle timeout'
+for record in status=1 phase=startup-1/prompt startup_1=available startup_1_timing=available; do
+  grep -Fxq "$record" "$tmpdir/idle-evidence/result.txt" ||
+    fail "a silent startup must record $record"
+done
+check_timing_record "$tmpdir/idle-evidence/startup-1.timing" 'silent startup 1'
+print -r -- 'upstream smoke idle timeout checks passed'
+
+cat >"$tmpdir/bin/zsh" <<'SH'
+#!/bin/sh
+if [ "$#" -ne 1 ] || [ "$1" != -i ]; then
+  printf '%s\n' "$0" >"${0%/*}/unexpected-call"
+  exit 97
+fi
+i=0
+while [ "$i" -lt 150 ]; do
+  printf 'offline streaming startup %s\n' "$i"
+  sleep 0.2
+  i=$((i + 1))
+done
+SH
+guard_started=$SECONDS
+run_evidence_case streaming 3 streaming 300 1
+guard_elapsed=$(( SECONDS - guard_started ))
+[[ ! -e $tmpdir/bin/unexpected-call ]] || fail 'the streaming fixture received an unexpected call'
+(( case_status == 1 )) || fail 'a startup without a prompt must fail the smoke'
+(( guard_elapsed >= 3 && guard_elapsed <= 10 )) ||
+  fail "a streaming startup must fail at its overall timeout; elapsed $guard_elapsed seconds"
+grep -Fq 'interactive startup 1 did not reach a prompt within 3 seconds' \
+  "$tmpdir/streaming.stderr" || fail 'a streaming startup must explain its overall timeout'
+if grep -Fq 'produced no output' "$tmpdir/streaming.stderr"; then
+  fail 'a startup that keeps printing must not fail its idle timeout'
+fi
+check_timing_record "$tmpdir/streaming-evidence/startup-1.timing" 'streaming startup 1'
+(( $(wc -l <"$tmpdir/streaming-evidence/startup-1.timing") >= 8 )) ||
+  fail 'a streaming startup must keep a timing record for each arrival of output'
+print -r -- 'upstream smoke overall prompt timeout checks passed'
+
+run_evidence_case idle-invalid 30 idle-invalid 200 0
+(( case_status == 1 )) || fail 'an invalid idle timeout must fail the smoke'
+grep -Fq 'UPSTREAM_SMOKE_PROMPT_IDLE_TIMEOUT_SECONDS must be a positive integer' \
+  "$tmpdir/idle-invalid.stderr" || fail 'an invalid idle timeout must be explained'
+grep -Fxq 'phase=preflight' "$tmpdir/idle-invalid-evidence/result.txt" ||
+  fail 'an invalid idle timeout must fail during preflight'
+print -r -- 'upstream smoke prompt timeout validation checks passed'
 
 cp -- "$tmpdir/failing-startup" "$tmpdir/bin/zsh"
 rm -f -- "$tmpdir/bin/rm"

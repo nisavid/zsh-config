@@ -371,10 +371,12 @@ so the same configuration works on macOS, Linux, and WSL2 without embedded
 machine paths.
 
 The required test suite is hermetic: it owns its home directories, renderers,
-completion state, `manpath`, and Git repositories. It requires Zsh 5.9 or newer,
-Git, and standard Unix tools (`cat`, `chmod`, `cp`, `env`, `grep`, `ln`,
-`mkdir`, `mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`, `touch`, `tr`, and
-`wc`). Run all five repository tests through the stable entrypoint:
+completion state, `manpath`, and Git repositories. It requires Zsh 5.9 or newer
+with the `zsh/zpty`, `zsh/zselect`, and `zsh/datetime` modules, Git, and
+standard Unix tools (`cat`, `chmod`, `cmp`, `cp`, `env`, `grep`, `ln`, `mkdir`,
+`mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`, `sleep`, `touch`, `tr`, and
+`wc`, plus `nproc` and `uname` on Linux). Run all seven repository tests through
+the stable entrypoint:
 
 ```shell
 zsh tests/run.zsh
@@ -385,6 +387,15 @@ network access and a PTY-capable Zsh, installs real Zi into a fresh temporary
 home, and performs two interactive startups. Required pull-request checks use
 only the hermetic suite; the upstream smoke runs weekly and on manual dispatch
 so an upstream outage cannot block an otherwise portable configuration change.
+Each startup must reach its first prompt within
+`UPSTREAM_SMOKE_PROMPT_TIMEOUT_SECONDS` of wall-clock time (default 900), and
+fails sooner if it prints nothing for `UPSTREAM_SMOKE_PROMPT_IDLE_TIMEOUT_SECONDS`
+(default 300). When `UPSTREAM_SMOKE_EVIDENCE_DIR` names an existing directory
+that is not a symlink, the smoke leaves `result.txt` there as it exits on its
+own (unless a `result.txt` is already there), with each startup's transcript
+(`startup-N.stdout`) and a tab-separated record of when that transcript grew
+(`startup-N.timing`). A run cancelled by a signal, such as the job timeout, or
+ended by a fatal shell error leaves none of these files.
 
 <a id="readme-installation"></a>
 

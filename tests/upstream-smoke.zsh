@@ -10,6 +10,9 @@ readonly zsh_bin
 tmpdir=''
 smoke_phase=preflight
 integer smoke_zpty_ready=0
+# Wall-clock progress of the current startup; record_startup_progress updates it.
+typeset -F startup_started=0 startup_last_output=0
+integer startup_output_bytes=0
 function finish_smoke {
   emulate -L zsh
   local original_status=$1
@@ -18,7 +21,7 @@ function finish_smoke {
   trap - EXIT
   local evidence_dir=${UPSTREAM_SMOKE_EVIDENCE_DIR:-}
   local result_file=$evidence_dir/result.txt
-  local ordinal name output destination availability
+  local ordinal name output destination availability kind key label
   local -a records=(
     schema=upstream-smoke-evidence-v1
     "status=$original_status"
@@ -40,19 +43,24 @@ function finish_smoke {
   fi
   if [[ -n $evidence_dir && -d $evidence_dir && ! -h $evidence_dir ]]; then
     for ordinal in 1 2; do
-      output=$tmpdir/startup-$ordinal.stdout
-      destination=$evidence_dir/startup-$ordinal.stdout
-      availability=unavailable:not-produced
-      if [[ -n $tmpdir && -f $output && ! -h $output && -r $output ]]; then
-        if [[ -e $destination || -h $destination ]] ||
-          ! cp -- "$output" "$destination"; then
-          availability=unavailable:copy-failed
-          print -ru2 -- "could not retain startup transcript: $destination"
-        else
-          availability=available
+      for kind key label in \
+        stdout startup_$ordinal transcript \
+        timing startup_${ordinal}_timing 'timing record'
+      do
+        output=$tmpdir/startup-$ordinal.$kind
+        destination=$evidence_dir/startup-$ordinal.$kind
+        availability=unavailable:not-produced
+        if [[ -n $tmpdir && -f $output && ! -h $output && -r $output ]]; then
+          if [[ -e $destination || -h $destination ]] ||
+            ! cp -- "$output" "$destination"; then
+            availability=unavailable:copy-failed
+            print -ru2 -- "could not retain startup $label: $destination"
+          else
+            availability=available
+          fi
         fi
-      fi
-      records+=( "startup_$ordinal=$availability" )
+        records+=( "$key=$availability" )
+      done
     done
   fi
   if [[ -n $evidence_dir && -d $evidence_dir && ! -h $evidence_dir ]]; then
@@ -69,6 +77,26 @@ function finish_smoke {
       zi_head_at_exit=$(git -C "$zi_dir" rev-parse HEAD 2>/dev/null) ||
         zi_head_at_exit=unavailable:query-failed
     fi
+    local cpu_count cpu_model=unavailable:not-reported uname_text cpuinfo_line
+    case $OSTYPE in
+      darwin*)
+        cpu_count=$(sysctl -n hw.ncpu 2>/dev/null) || cpu_count=unavailable:query-failed
+        cpu_model=$(sysctl -n machdep.cpu.brand_string 2>/dev/null) ||
+          cpu_model=unavailable:query-failed
+        ;;
+      *)
+        cpu_count=$(nproc 2>/dev/null) || cpu_count=unavailable:query-failed
+        if [[ -r /proc/cpuinfo ]]; then
+          for cpuinfo_line in "${(@f)$(</proc/cpuinfo)}"; do
+            if [[ $cpuinfo_line == 'model name'[[:blank:]]*': '?* ]]; then
+              cpu_model=${cpuinfo_line#*: }
+              break
+            fi
+          done
+        fi
+        ;;
+    esac
+    uname_text=$(uname -srm 2>/dev/null) || uname_text=unavailable:query-failed
     local key value
     local -a identities=(
       source_commit "$source_commit"
@@ -78,6 +106,9 @@ function finish_smoke {
       git_command "${commands[git]-unavailable:not-found}"
       platform "$OSTYPE"
       architecture "$MACHTYPE"
+      uname "$uname_text"
+      cpu_count "$cpu_count"
+      cpu_model "$cpu_model"
       zi_head_before "${zi_head_before-unavailable:not-observed}"
       zi_head_after "${zi_head_after-unavailable:not-observed}"
       zi_head_at_exit "$zi_head_at_exit"
@@ -143,10 +174,13 @@ function drain_startup_output {
   setopt nounset err_return pipefail
   local name=$1
   local output=$2
-  local chunk
 
-  while zpty -r "$name" chunk; do
-    print -rn -- "$chunk" >>"$output"
+  # Let zpty write the bytes itself. Zsh 5.9 returns the byte that `zpty -t`
+  # read ahead without its internal escaping, so a shell variable can hold a
+  # bare pattern token (0x88 or 0x91 from a split progress glyph) that makes
+  # printing the variable a fatal "bad pattern". Zsh 5.9.1 fixed zpty itself.
+  while zpty -r "$name" >>"$output"; do
+    :
   done
 }
 
@@ -167,6 +201,24 @@ function service_startup_output {
     (( ++compinit_prompts_answered ))
   done
   REPLY=$compinit_prompts_answered
+}
+
+# Append a timing record when the transcript has grown since the last call:
+# wall-clock epoch seconds, seconds since this startup began, transcript
+# bytes, and the smoke phase. The prompt guard measures idle time from here.
+function record_startup_progress {
+  emulate -L zsh
+  setopt nounset err_return pipefail
+  local output=$1
+  local timing=$2
+  integer bytes=0
+  [[ -f $output ]] || return 0
+  bytes=$(wc -c <"$output")
+  (( bytes > startup_output_bytes )) || return 0
+  startup_output_bytes=$bytes
+  startup_last_output=$EPOCHREALTIME
+  printf '%.6f\t%.3f\t%d\t%s\n' "$startup_last_output" \
+    "$(( startup_last_output - startup_started ))" "$bytes" "$smoke_phase" >>"$timing"
 }
 
 function print_startup_diagnostics {
@@ -204,10 +256,16 @@ zmodload zsh/datetime || fail 'zsh/datetime is required'
 smoke_zpty_ready=1
 autoload -Uz is-at-least
 is-at-least 5.9 || fail "Zsh 5.9 or newer is required; found $ZSH_VERSION"
-readonly prompt_timeout_seconds=${UPSTREAM_SMOKE_PROMPT_TIMEOUT_SECONDS:-300}
+# Each startup must reach its first prompt within the overall prompt timeout,
+# and fails sooner if its output stops for the prompt idle timeout. Startup 1
+# installs every Zi plugin before its first prompt, which takes several
+# minutes on slower runners while output keeps arriving.
+readonly prompt_timeout_seconds=${UPSTREAM_SMOKE_PROMPT_TIMEOUT_SECONDS:-900}
 [[ $prompt_timeout_seconds == <1-> ]] ||
   fail 'UPSTREAM_SMOKE_PROMPT_TIMEOUT_SECONDS must be a positive integer'
-readonly prompt_timeout_ticks=$(( prompt_timeout_seconds * 20 ))
+readonly prompt_idle_timeout_seconds=${UPSTREAM_SMOKE_PROMPT_IDLE_TIMEOUT_SECONDS:-300}
+[[ $prompt_idle_timeout_seconds == <1-> ]] ||
+  fail 'UPSTREAM_SMOKE_PROMPT_IDLE_TIMEOUT_SECONDS must be a positive integer'
 readonly phase_timeout_ticks=1200
 
 smoke_phase=fixture
@@ -241,6 +299,7 @@ function run_startup {
   local ordinal=$1
   local name=upstream-smoke-$ordinal
   local output=$tmpdir/startup-$ordinal.stdout
+  local timing=$tmpdir/startup-$ordinal.timing
   local prompt_marker=__UPSTREAM_SMOKE_PROMPT__
   local compinit_prompt='Ignore insecure '
   local command_text='integer shim_count=0; local entry; for entry in $path; do [[ $entry == $HOME/.local/lib/secret-exec/bin ]] && (( ++shim_count )); done; print -r -- "SMOKE_READY=${+functions[zi]}"; print -r -- "SMOKE_COMPDEF=${+functions[compdef]}"; print -r -- "SMOKE_PATH_FIRST=$path[1]"; print -r -- "SMOKE_K9S=${commands[k9s]:A}"; print -r -- "SMOKE_SHIM_COUNT=$shim_count"; print -r -- "SMOKE_EXIT=clean"'
@@ -256,18 +315,30 @@ function run_startup {
     $zsh_bin -i
   )
   smoke_phase=startup-$ordinal/prompt
+  startup_started=$EPOCHREALTIME
+  startup_last_output=$startup_started
+  startup_output_bytes=0
+  print -r -- $'epoch_seconds\telapsed_seconds\ttranscript_bytes\tphase' >"$timing"
+  printf '%.6f\t%.3f\t%d\t%s\n' "$startup_started" 0 0 "$smoke_phase" >>"$timing"
   zpty -b "$name" "${(@q)startup_argv}"
 
   local REPLY
   integer compinit_prompts_answered=0
   integer ticks=0
+  local -F prompt_deadline=$(( startup_started + prompt_timeout_seconds ))
   while zpty -t "$name"; do
+    # Sleep first, so the guards below see output that arrived during the sleep.
+    sleep 0.05
     service_startup_output \
       "$name" "$output" "$compinit_prompt" "$compinit_prompts_answered"
     compinit_prompts_answered=$REPLY
+    record_startup_progress "$output" "$timing"
     LC_ALL=C grep -Fq "$prompt_marker" "$output" 2>/dev/null && break
-    sleep 0.05
-    if (( ++ticks >= prompt_timeout_ticks )); then
+    if (( EPOCHREALTIME - startup_last_output >= prompt_idle_timeout_seconds )); then
+      fail_startup "$name" "$output" \
+        "interactive startup $ordinal produced no output for ${prompt_idle_timeout_seconds} seconds before reaching a prompt"
+    fi
+    if (( EPOCHREALTIME >= prompt_deadline )); then
       fail_startup "$name" "$output" \
         "interactive startup $ordinal did not reach a prompt within ${prompt_timeout_seconds} seconds"
     fi
@@ -291,6 +362,7 @@ function run_startup {
       service_startup_output \
         "$name" "$output" "$compinit_prompt" "$compinit_prompts_answered"
       compinit_prompts_answered=$REPLY
+      record_startup_progress "$output" "$timing"
       count_fixed_string_occurrences "$prompt_marker" "$output"
       prompt_count_after=$REPLY
       (( prompt_count_after > prompt_count_before )) && break
@@ -319,6 +391,7 @@ function run_startup {
       service_startup_output \
         "$name" "$output" "$compinit_prompt" "$compinit_prompts_answered"
       compinit_prompts_answered=$REPLY
+      record_startup_progress "$output" "$timing"
       (( EPOCHREALTIME < completion_deadline )) ||
         fail_startup "$name" "$output" \
           "interactive startup $ordinal did not initialize compdef within one minute"
@@ -348,6 +421,7 @@ function run_startup {
     service_startup_output \
       "$name" "$output" "$compinit_prompt" "$compinit_prompts_answered"
     compinit_prompts_answered=$REPLY
+    record_startup_progress "$output" "$timing"
     count_fixed_string_occurrences "$prompt_marker" "$output"
     prompt_count_after=$REPLY
     if LC_ALL=C grep -Fq 'SMOKE_EXIT=clean' "$output" 2>/dev/null &&
@@ -372,6 +446,7 @@ function run_startup {
     service_startup_output \
       "$name" "$output" "$compinit_prompt" "$compinit_prompts_answered"
     compinit_prompts_answered=$REPLY
+    record_startup_progress "$output" "$timing"
     sleep 0.05
     if (( ++ticks >= phase_timeout_ticks )); then
       fail_startup "$name" "$output" \
@@ -379,6 +454,7 @@ function run_startup {
     fi
   done
   drain_startup_output "$name" "$output"
+  record_startup_progress "$output" "$timing"
 
   smoke_phase=startup-$ordinal/assertions
   LC_ALL=C grep -Fq 'SMOKE_READY=1' "$output" ||
