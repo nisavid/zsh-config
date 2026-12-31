@@ -47,6 +47,10 @@ jobs:
           if-no-files-found: error
           include-hidden-files: false
 
+      - name: Run real-Powerlevel10k prompt check
+        if: ${{ !cancelled() }}
+        run: zsh tests/upstream-prompt.zsh
+
   ubuntu:
     name: Ubuntu
     runs-on: ubuntu-24.04
@@ -85,6 +89,10 @@ jobs:
           path: ${{ steps.evidence.outputs.path }}
           if-no-files-found: error
           include-hidden-files: false
+
+      - name: Run real-Powerlevel10k prompt check
+        if: ${{ !cancelled() }}
+        run: zsh tests/upstream-prompt.zsh
 
   cachyos-current:
     name: CachyOS current
@@ -125,3 +133,7 @@ jobs:
           path: ${{ steps.evidence.outputs.path }}
           if-no-files-found: error
           include-hidden-files: false
+
+      - name: Run real-Powerlevel10k prompt check
+        if: ${{ !cancelled() }}
+        run: /usr/bin/zsh tests/upstream-prompt.zsh

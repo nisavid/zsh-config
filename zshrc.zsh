@@ -425,7 +425,8 @@ if (( ZI_READY )); then
   ## ZI | LANGUAGES & TOOLKITS
 
   # Elm
-  zi wait lucid ${ZI_LIGHT:+light-mode} atload:'elm-completion-update 2>/dev/null' for kraklin/elm.plugin.zsh
+  # Do not run `elm-completion-update` in a hook: the shell would wait for its download.
+  zi wait lucid ${ZI_LIGHT:+light-mode} for kraklin/elm.plugin.zsh
 
   function {
     local repair_path='} always {
