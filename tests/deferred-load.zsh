@@ -1,11 +1,16 @@
 #!/usr/bin/env -S zsh -f
 # Zi runs deferred loads in the foreground after the first prompt, so a download
 # there leaves a prompt that does not answer. Start the real configuration in a
-# terminal while `curl` hangs, let the deferred load of the Elm plugin run, and
-# require the next typed command to answer promptly without `curl` starting.
+# terminal while `curl` and `wget` hang, with a stand-in for Zi that runs the
+# `atinit` and `atload` hooks of each Zi call, the deferred ones after the first
+# prompt. Require a command typed then to be answered promptly without either
+# downloader starting, in Warp and outside it.
+#
+# The stand-in loads no plugin, so a download in a plugin's own code passes. It
+# does not run `atclone` or `atpull` hooks, which run when Zi installs or updates.
 
 emulate -L zsh
-setopt errexit nounset pipefail
+setopt errexit nounset pipefail extended_glob
 
 readonly repo_root=${0:A:h:h}
 readonly zsh_bin=${commands[zsh]:A}
@@ -15,20 +20,33 @@ readonly startup_timeout_seconds=30
 readonly answer_timeout_seconds=5
 
 zmodload zsh/datetime zsh/zpty zsh/zselect
+zmodload -F zsh/files b:zf_ln
 tmpdir=$(mktemp -d)
 readonly tmpdir
 readonly loaded_file=$tmpdir/loaded
 readonly output=$tmpdir/output
 readonly started_file=$tmpdir/started
+readonly shell_pid_file=$tmpdir/shell-pid
+readonly hooks_file=$tmpdir/hooks
+readonly hook_errors_file=$tmpdir/hook-errors
 
-function clean_up {
+function stop_terminal {
   local pid command_line
-  zpty -d $terminal 2>/dev/null || true
+  # Stop the shell first, so that it cannot start another stand-in.
+  if [[ -s $shell_pid_file ]]; then
+    kill -KILL $(<$shell_pid_file) 2>/dev/null || true
+    rm -f -- $shell_pid_file
+  fi
   if [[ -e $started_file ]]; then
     while read -r pid command_line; do
       kill -KILL $pid 2>/dev/null || true
     done <$started_file
   fi
+  zpty -d $terminal 2>/dev/null || true
+}
+
+function clean_up {
+  stop_terminal
   rm -rf -- $tmpdir
 }
 trap clean_up EXIT
@@ -36,14 +54,20 @@ trap clean_up EXIT
 trap 'clean_up; exit 1' HUP INT TERM
 
 function fail {
-  [[ ! -e $started_file ]] ||
-    print -ru2 -- "a deferred load started: ${$(<$started_file)#* }"
+  if [[ -s $started_file ]]; then
+    local -a started=(${(f)"$(<$started_file)"})
+    print -ru2 -- "started: ${(j:; :)${(@)started#* }}"
+  fi
+  [[ ! -s $hook_errors_file ]] ||
+    print -ru2 -- "hook errors:"$'\n'"$(<$hook_errors_file)"
   if [[ -s $output ]]; then
     print -ru2 -- 'last terminal output:'
     LC_ALL=C tr -d '\000-\010\013-\037' <$output >&2
     print -ru2
   fi
   print -ru2 -- "deferred load test failed: $1"
+  # Not `return 1`: when errexit ends the script from inside a function, zsh
+  # does not run the EXIT trap.
   exit 1
 }
 
@@ -52,7 +76,8 @@ readonly fixture_zdotdir=$fixture_home/.config/zsh
 readonly fixture_zi=$fixture_home/.local/share/zi/bin
 # The PATH policy keeps this directory first.
 readonly fixture_bin=$fixture_home/.local/lib/secret-exec/bin
-mkdir -p -- $fixture_zdotdir $fixture_zi $fixture_bin
+readonly system_bin=$tmpdir/system-bin
+mkdir -p -- $fixture_zdotdir $fixture_zi $fixture_bin $fixture_home/.vite-plus $system_bin
 mkdir -m 700 -- $fixture_home/run
 
 ln -s -- $repo_root/zshenv.zsh $fixture_zdotdir/.zshenv
@@ -63,32 +88,128 @@ do
   ln -s -- $repo_root/$source_file $fixture_zdotdir/$source_file
 done
 
-# This stand-in for Zi loads only the Elm plugin, and defers it as `zi wait` does.
-# The plugin's own update function runs the same download.
-print -r -- '
-  zmodload zsh/sched
-  function zi {
-    [[ " $* " == *" wait "*" for kraklin/elm.plugin.zsh " ]] || return 0
-    typeset -g elm_atload=${${(M)@:#atload:*}#atload:}
-    sched +1 load_elm
-  }
-  function load_elm {
-    function elm-completion-update { curl https://package.elm-lang.org/search.json }
-    : >"$LOADED_FILE"
-    eval "$elm_atload"
-  }
-' >$fixture_zi/zi.zsh
+# zshrc.zsh asks Zi for `vivid` only where neither it nor `cargo` is installed,
+# so offer every system program but those two.
+for program in /usr/bin/*(N) /bin/*(N); do
+  [[ ${program:t} == (cargo|vivid) || -h $system_bin/${program:t} ]] ||
+    zf_ln -s -- $program $system_bin/${program:t}
+done
 
-print -rl -- \
-  '#!/bin/sh' \
-  'printf "%s %s %s\n" "$$" "${0##*/}" "$*" >>"$STARTED_FILE"' \
-  'exec sleep 300' \
-  >$fixture_bin/curl
-chmod +x $fixture_bin/curl
+# This stand-in for Zi loads no plugin. It runs the hooks of each call at once, or
+# after the first prompt for a call with `wait`, in the order of the wait times.
+cat >$fixture_zi/zi.zsh <<'EOF'
+zmodload zsh/sched
+autoload -Uz add-zsh-hook
+ZI[PLUGINS_DIR]=$ZI[HOME_DIR]/plugins
+typeset -ga zi_levels zi_kinds zi_wheres zi_codes
+
+function zi {
+  # The line of the caller, which identifies the call.
+  local where=${funcfiletrace[1]:t} arg level= id=
+  local -a atinit atload
+  for arg; do
+    case $arg in
+      (for) break ;;
+      (wait*) level=${${arg#wait}#[:=]}; level=${level:-0} ;;
+      (id-as[:=]*) id=${arg#id-as?} ;;
+      (atinit*|\!atinit*) atinit+=( "${${${arg#*atinit}#[:=]}#[\!+]}" ) ;;
+      (atload*|\!atload*) atload+=( "${${${arg#*atload}#[:=]}#[\!+]}" ) ;;
+    esac
+  done
+  # Zi makes the plugin's directory when it installs it; hooks write there.
+  [[ -z $id ]] || command mkdir -p -- $ZI[PLUGINS_DIR]/$id
+
+  local code
+  for code in "${atinit[@]}"; do
+    zi_step atinit $where $code
+  done
+  # The Elm plugin defines a function that downloads. Stand in for it.
+  [[ " $* " != *' kraklin/elm.plugin.zsh '* ]] ||
+    zi_step load $where 'function elm-completion-update { curl https://package.elm-lang.org/search.json }'
+  for code in "${atload[@]}"; do
+    zi_step atload $where $code
+  done
+}
+
+# Run a step of a Zi call now, or queue it if the call has `wait`.
+function zi_step {
+  if [[ -z $level ]]; then
+    zi_run "$@"
+  else
+    zi_levels+=( $level ) zi_kinds+=( $1 ) zi_wheres+=( $2 ) zi_codes+=( $3 )
+  fi
+}
+
+function zi_run {
+  [[ $1 != load ]] || { eval $3; return }
+  local zi_kind=$1 zi_where=$2
+  # A script from outside the fixture is stood in for, as the plugins are.
+  function source {
+    local zi_script=$1
+    shift
+    [[ $zi_script == (/opt|/usr)/* ]] || builtin source $zi_script "$@"
+  }
+  function command_not_found_handler {
+    print -r -- "command not found: $1" >>|$HOOK_ERRORS_FILE
+    return 127
+  }
+  eval $3 2>>|$HOOK_ERRORS_FILE ||
+    print -r -- "$zi_where $zi_kind: failed with status $?" >>|$HOOK_ERRORS_FILE
+  unfunction source command_not_found_handler
+  print -r -- "$zi_where $zi_kind" >>|$HOOKS_FILE
+}
+
+function zi_run_deferred {
+  : >|$LOADED_FILE
+  local zi_level
+  integer i
+  for zi_level in ${(onu)zi_levels}; do
+    for (( i = 1; i <= $#zi_levels; i++ )); do
+      [[ $zi_levels[i] != $zi_level ]] || zi_run $zi_kinds[i] $zi_wheres[i] $zi_codes[i]
+    done
+  done
+  typeset -g zi_deferred_done=1
+}
+
+function zi_first_prompt {
+  add-zsh-hook -d precmd zi_first_prompt
+  sched +1 zi_run_deferred
+}
+add-zsh-hook precmd zi_first_prompt
+
+# Commands that the hooks take from Zi and from plugins.
+function zicompinit_fast zicdreplay fast-theme { : }
+EOF
+
+# `curl` and `wget` record their process ID and command line, then hang.
+for cli in curl wget; do
+  print -rl -- \
+    '#!/bin/sh' \
+    'printf "%s %s %s\n" "$$" "${0##*/}" "$*" >>"$STARTED_FILE"' \
+    'exec sleep 300' \
+    >$fixture_bin/$cli
+done
+
+# The other programs that the hooks run answer at once.
+cat >$fixture_bin/fnm <<'EOF'
+#!/bin/sh
+[ "$1" = env ] || exit 0
+printf 'export PATH="%s/bin:$PATH"\n' "$HOME/fnm-multishell"
+printf 'export FNM_MULTISHELL_PATH="%s"\n' "$HOME/fnm-multishell"
+for name in VERSION_FILE_STRATEGY DIR LOGLEVEL NODE_DIST_MIRROR COREPACK_ENABLED \
+  RESOLVE_ENGINES ARCH; do
+  printf 'export FNM_%s="fixture"\n' "$name"
+done
+EOF
+print -rl -- '#!/bin/sh' 'echo /usr/share/man' >$fixture_bin/manpath
+print -rl -- '#!/bin/sh' 'echo "  runtime: /usr/share/nvim/runtime"' >$fixture_bin/nvim-qt
+chmod +x $fixture_bin/*
+print -r -- 'export VITE_PLUS_FIXTURE=1' >$fixture_home/.vite-plus/env
 
 # The SSH connection keeps the configuration from starting an SSH agent. Ubuntu's
 # global zshrc runs compinit unless told not to, and its question about insecure
-# directories would swallow the typed command.
+# directories would swallow the typed command. HOMEBREW_PREFIX keeps Homebrew's
+# programs off PATH.
 readonly -a fixture_env=(
   env -i
   HOME=$fixture_home
@@ -99,13 +220,17 @@ readonly -a fixture_env=(
   XDG_STATE_HOME=$fixture_home/.local/state
   XDG_RUNTIME_DIR=$fixture_home/run
   GIT_CONFIG_GLOBAL=/dev/null
+  HOMEBREW_PREFIX=$tmpdir/no-homebrew
   LC_ALL=C.UTF-8
+  FIXTURE_BIN=$fixture_bin
+  HOOKS_FILE=$hooks_file
+  HOOK_ERRORS_FILE=$hook_errors_file
   LOADED_FILE=$loaded_file
-  PATH=$fixture_bin:/usr/bin:/bin
+  PATH=$fixture_bin:$system_bin
+  SHELL_PID_FILE=$shell_pid_file
   SSH_CONNECTION=fixture
   STARTED_FILE=$started_file
   TERM=xterm-256color
-  TERM_PROGRAM=DeferredLoadTest
   TMPDIR=$tmpdir
   skip_global_compinit=1
 )
@@ -125,18 +250,59 @@ function wait_for {
   done
 }
 
-: >$output
-# `exec` replaces the copy of this script that zpty forks. That copy would run
-# clean_up when its terminal closes.
-zpty -b $terminal "cd ${(q)fixture_home} && exec ${(@q)fixture_env} ${(q)zsh_bin} -i"
+# The hooks that ran, as the line of their Zi call and their kind.
+typeset -aU hooks_run
 
-wait_for $startup_timeout_seconds test -e $loaded_file ||
-  fail "the Elm plugin's deferred load did not run within $startup_timeout_seconds seconds"
+# Start a terminal with TERM_PROGRAM $1, where WARP_COMPAT is to be $2.
+function check_deferred_load {
+  local term_program=$1 warp=$2
+  local label='outside Warp'
+  (( ! warp )) || label='in Warp'
 
-# The typed text differs from its answer, so an echo cannot pass for one.
-zpty -w $terminal 'print -r -- "ANSWER=$(( 40 + 2 )):${+functions[elm-completion-update]}"'
-wait_for $answer_timeout_seconds env LC_ALL=C grep -Fq ANSWER=42:1 $output ||
-  fail "the terminal did not answer a command within $answer_timeout_seconds seconds of the deferred load"
-[[ ! -e $started_file ]] || fail 'a deferred load started curl'
+  rm -rf -- $fixture_home/.local/share/zi/plugins $loaded_file $started_file
+  : >|$output >|$hooks_file >|$hook_errors_file
 
-print -r -- 'deferred load checks passed'
+  # `exec` replaces the copy of this script that zpty forks. That copy would run
+  # clean_up when its terminal closes.
+  zpty -b $terminal "cd ${(q)fixture_home} && exec ${(@q)fixture_env} TERM_PROGRAM=$term_program \
+    sh -c 'echo \$\$ >\"\$SHELL_PID_FILE\"; exec \"\$0\" -i' ${(q)zsh_bin}"
+
+  wait_for $startup_timeout_seconds test -e $loaded_file ||
+    fail "$label: the deferred loads did not start within $startup_timeout_seconds seconds"
+
+  # The typed text differs from its answer, so an echo cannot pass for one.
+  zpty -w $terminal '[[ $commands[curl] == $FIXTURE_BIN/curl && $commands[wget] == $FIXTURE_BIN/wget ]]; '\
+'print -r -- "ANSWER=$(( 40 + 2 )):$(( ! $? )):$(( WARP_COMPAT )):${zi_deferred_done-0}:${+functions[elm-completion-update]}"'
+  wait_for $answer_timeout_seconds env LC_ALL=C grep -Fq ANSWER=42: $output ||
+    fail "$label: the terminal did not answer a command within $answer_timeout_seconds seconds of the deferred loads"
+  wait_for $answer_timeout_seconds env LC_ALL=C grep -Fq ANSWER=42:1:$warp:1:1 $output ||
+    fail "$label: expected both stand-ins on PATH, WARP_COMPAT $warp, the deferred loads done, and Elm loaded"
+
+  # Give a downloader that was started in the background time to record itself.
+  zselect -t 100 || true
+  [[ ! -e $started_file ]] || fail "$label: curl or wget was started"
+  [[ ! -s $hook_errors_file ]] || fail "$label: a hook did not run cleanly against the stand-ins"
+  hooks_run+=( ${(f)"$(<$hooks_file)"} )
+  stop_terminal
+  print -r -- "$label: answered a command after the deferred loads"
+}
+
+check_deferred_load DeferredLoadTest 0
+check_deferred_load WarpTerminal 1
+
+# Count the hooks that zshrc.zsh writes, so that a Zi call that this fixture does
+# not reach cannot go unnoticed.
+integer hooks_written=0
+for line in ${(f)"$(<$repo_root/zshrc.zsh)"}; do
+  [[ $line != [[:space:]]#'#'* ]] || continue
+  for word in ${=line}; do
+    [[ $word != (\!|)at(init|load)([:=+\!\'\"]*|) ]] || (( ++hooks_written ))
+  done
+done
+# All but one run: zshrc.zsh loads system completions by one of two calls,
+# depending on where the system keeps them.
+hooks_run=( ${(M)hooks_run:#.zshrc:*} )
+(( $#hooks_run == hooks_written - 1 )) ||
+  fail "ran $#hooks_run of the $hooks_written hooks in zshrc.zsh, not all but one: ${(j:, :)${(o)hooks_run}}"
+
+print -r -- "deferred load checks passed: ran $#hooks_run hooks"
