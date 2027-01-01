@@ -1,13 +1,15 @@
 #!/usr/bin/env -S zsh -f
 # Zi runs deferred loads in the foreground after the first prompt, so a download
 # there leaves a prompt that does not answer. Start the real configuration in a
-# terminal while `curl` and `wget` hang, with a stand-in for Zi that runs the
-# `atinit` and `atload` hooks of each Zi call, the deferred ones after the first
-# prompt. Require a command typed then to be answered promptly without either
-# downloader starting, in Warp and outside it.
+# terminal outside SSH, with every profile on, including the opt-in ones, while
+# `curl` and `wget` hang. A stand-in for Zi evaluates the `if:` condition of each
+# Zi call and runs its `atinit` and `atload` hooks, the deferred ones after the
+# first prompt. Require a command typed then to be answered promptly without
+# either downloader starting, in Warp and outside it.
 #
 # The stand-in loads no plugin, so a download in a plugin's own code passes. It
-# does not run `atclone` or `atpull` hooks, which run when Zi installs or updates.
+# runs the hooks whether or not the condition holds, and does not run `atclone`
+# or `atpull` hooks, which run when Zi installs or updates.
 
 emulate -L zsh
 setopt errexit nounset pipefail extended_glob
@@ -83,9 +85,14 @@ mkdir -m 700 -- $fixture_home/run
 ln -s -- $repo_root/zshenv.zsh $fixture_zdotdir/.zshenv
 ln -s -- $repo_root/zshrc.zsh $fixture_zdotdir/.zshrc
 for source_file in \
-  environment.zsh profiles.zsh startup.zsh p10k-fancy.zsh p10k-plain.zsh profile.d
+  environment.zsh profiles.zsh startup.zsh p10k-fancy.zsh p10k-plain.zsh
 do
   ln -s -- $repo_root/$source_file $fixture_zdotdir/$source_file
+done
+# Link the profiles without their `.disabled` markers, so that every one is on.
+mkdir -- $fixture_zdotdir/profile.d
+for profile in $repo_root/profile.d/*.zsh(env|rc); do
+  ln -s -- $profile $fixture_zdotdir/profile.d/${profile:t}
 done
 
 # zshrc.zsh asks Zi for `vivid` only where neither it nor `cargo` is installed,
@@ -112,6 +119,8 @@ function zi {
       (for) break ;;
       (wait*) level=${${arg#wait}#[:=]}; level=${level:-0} ;;
       (id-as[:=]*) id=${arg#id-as?} ;;
+      # Zi evaluates this when it reads the call. Run the hooks either way.
+      (if*) eval "${${arg#if}#[:=]}" || true ;;
       (atinit*|\!atinit*) atinit+=( "${${${arg#*atinit}#[:=]}#[\!+]}" ) ;;
       (atload*|\!atload*) atload+=( "${${${arg#*atload}#[:=]}#[\!+]}" ) ;;
     esac
@@ -203,13 +212,17 @@ done
 EOF
 print -rl -- '#!/bin/sh' 'echo /usr/share/man' >$fixture_bin/manpath
 print -rl -- '#!/bin/sh' 'echo "  runtime: /usr/share/nvim/runtime"' >$fixture_bin/nvim-qt
+# Stand-ins for the SSH and GnuPG agents, so that no real one starts.
+print -rl -- '#!/bin/sh' 'exit 0' >$fixture_bin/ssh-tpm-agent
+print -rl -- '#!/bin/sh' 'exit 0' >$fixture_bin/gpg-connect-agent
+print -rl -- '#!/bin/sh' "echo 'SSH_AUTH_SOCK=fixture; export SSH_AUTH_SOCK'" >$fixture_bin/ssh-agent
 chmod +x $fixture_bin/*
 print -r -- 'export VITE_PLUS_FIXTURE=1' >$fixture_home/.vite-plus/env
 
-# The SSH connection keeps the configuration from starting an SSH agent. Ubuntu's
-# global zshrc runs compinit unless told not to, and its question about insecure
-# directories would swallow the typed command. HOMEBREW_PREFIX keeps Homebrew's
-# programs off PATH.
+# There is no SSH_CONNECTION, so the configuration also runs what it keeps for a
+# terminal outside SSH. Ubuntu's global zshrc runs compinit unless told not to,
+# and its question about insecure directories would swallow the typed command.
+# HOMEBREW_PREFIX keeps Homebrew's programs off PATH.
 readonly -a fixture_env=(
   env -i
   HOME=$fixture_home
@@ -228,7 +241,6 @@ readonly -a fixture_env=(
   LOADED_FILE=$loaded_file
   PATH=$fixture_bin:$system_bin
   SHELL_PID_FILE=$shell_pid_file
-  SSH_CONNECTION=fixture
   STARTED_FILE=$started_file
   TERM=xterm-256color
   TMPDIR=$tmpdir
@@ -288,21 +300,30 @@ function check_deferred_load {
 }
 
 check_deferred_load DeferredLoadTest 0
+# With `~/.gnupg` the configuration takes its SSH socket from GnuPG and starts no
+# SSH agent, so one terminal cannot reach both.
+mkdir -m 700 -- $fixture_home/.gnupg
 check_deferred_load WarpTerminal 1
 
-# Count the hooks that zshrc.zsh writes, so that a Zi call that this fixture does
-# not reach cannot go unnoticed.
-integer hooks_written=0
-for line in ${(f)"$(<$repo_root/zshrc.zsh)"}; do
-  [[ $line != [[:space:]]#'#'* ]] || continue
-  for word in ${=line}; do
-    [[ $word != (\!|)at(init|load)([:=+\!\'\"]*|) ]] || (( ++hooks_written ))
+# The hooks that zshrc.zsh writes, named as in hooks_run, so that a Zi call that
+# this fixture does not reach cannot go unnoticed.
+typeset -aU hooks_written
+integer line_number=0 zi_line=0
+for line in "${(@f)$(<$repo_root/zshrc.zsh)}"; do
+  (( ++line_number ))
+  for word in ${(Z+C+)line}; do
+    [[ $word != zi ]] || zi_line=$line_number
+    # The first pattern is for `atload:...`, quoted whole or in part, and the
+    # second for `atload'...'`.
+    [[ ${(Q)word} != (\!|)(#b)(at(init|load))(|[:=+]*) &&
+      $word != (\!|)(#b)(at(init|load))[\'\"\$]* ]] ||
+      hooks_written+=( ".zshrc:$zi_line $match[1]" )
   done
 done
 # All but one run: zshrc.zsh loads system completions by one of two calls,
 # depending on where the system keeps them.
-hooks_run=( ${(M)hooks_run:#.zshrc:*} )
-(( $#hooks_run == hooks_written - 1 )) ||
-  fail "ran $#hooks_run of the $hooks_written hooks in zshrc.zsh, not all but one: ${(j:, :)${(o)hooks_run}}"
+typeset -a hooks_missed=( ${hooks_written:|hooks_run} )
+(( $#hooks_missed == 1 )) ||
+  fail "$#hooks_missed hooks in zshrc.zsh did not run, not one: ${(j:, :)hooks_missed}"
 
-print -r -- "deferred load checks passed: ran $#hooks_run hooks"
+print -r -- "deferred load checks passed: ran every hook in zshrc.zsh but $hooks_missed"
