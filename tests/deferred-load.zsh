@@ -1,8 +1,8 @@
 #!/usr/bin/env -S zsh -f
 # Zi runs deferred loads in the foreground after the first prompt, so a download
-# there leaves a prompt that does not answer. This test fails when starting
-# zshrc.zsh runs a `curl` or `wget` download that keeps a typed command waiting,
-# in Warp or outside it. It also fails if either one starts at all.
+# there leaves a prompt that does not answer. This test starts zshrc.zsh in an
+# ordinary terminal and fails if a `curl` or `wget` download there keeps a typed
+# command waiting, in Warp or outside it. It also fails if either one starts.
 #
 # It starts the real configuration in an interactive terminal that is neither a
 # login shell nor an SSH session, with every profile on, while `curl` and `wget`
@@ -10,9 +10,10 @@
 # and `atload` hooks of the Zi calls that zshrc.zsh makes there, the deferred
 # ones after the first prompt. Then it types a command.
 #
-# Not covered: network calls by `git`, a plugin's own code, `atclone` and
-# `atpull` hooks, and code that runs only in a login shell or only in a hook
-# over SSH. The stand-in runs hooks whether or not the `if:` condition holds. A
+# It covers only the code that runs in that terminal on the computer that runs
+# the test, not code for a login shell, an SSH session, or another system, nor
+# network calls by `git`, a plugin's own code, or `atclone` and `atpull` hooks.
+# The stand-in runs hooks whether or not the `if:` condition holds. A
 # hook that cannot run against the stand-ins fails the test. The check for hooks
 # that did not run reads only hooks written directly in their Zi call.
 
