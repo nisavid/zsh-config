@@ -1,15 +1,20 @@
 #!/usr/bin/env -S zsh -f
 # Zi runs deferred loads in the foreground after the first prompt, so a download
-# there leaves a prompt that does not answer. Start the real configuration in a
-# terminal outside SSH, with every profile on, including the opt-in ones, while
-# `curl` and `wget` hang. A stand-in for Zi evaluates the `if:` condition of each
-# Zi call and runs its `atinit` and `atload` hooks, the deferred ones after the
-# first prompt. Require a command typed then to be answered promptly without
-# either downloader starting, in Warp and outside it.
+# there leaves a prompt that does not answer. This test fails when starting
+# zshrc.zsh runs a `curl` or `wget` download that keeps a typed command waiting,
+# in Warp or outside it. It also fails if either one starts at all.
 #
-# The stand-in loads no plugin, so a download in a plugin's own code passes. It
-# runs the hooks whether or not the condition holds, and does not run `atclone`
-# or `atpull` hooks, which run when Zi installs or updates.
+# It starts the real configuration in an interactive terminal that is neither a
+# login shell nor an SSH session, with every profile on, while `curl` and `wget`
+# hang. A stand-in for Zi evaluates the `if:` conditions and runs the `atinit`
+# and `atload` hooks of the Zi calls that zshrc.zsh makes there, the deferred
+# ones after the first prompt. Then it types a command.
+#
+# Not covered: network calls by `git`, a plugin's own code, `atclone` and
+# `atpull` hooks, and code that runs only in a login shell or only in a hook
+# over SSH. The stand-in runs hooks whether or not the `if:` condition holds. A
+# hook that cannot run against the stand-ins fails the test. The check for hooks
+# that did not run reads only hooks written directly in their Zi call.
 
 emulate -L zsh
 setopt errexit nounset pipefail extended_glob
@@ -116,7 +121,6 @@ function zi {
   local -a atinit atload
   for arg; do
     case $arg in
-      (for) break ;;
       (wait*) level=${${arg#wait}#[:=]}; level=${level:-0} ;;
       (id-as[:=]*) id=${arg#id-as?} ;;
       # Zi evaluates this when it reads the call. Run the hooks either way.

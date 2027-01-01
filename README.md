@@ -397,11 +397,12 @@ nine repository tests through the stable entrypoint:
 zsh tests/run.zsh
 ```
 
-`tests/deferred-load.zsh` starts the configuration in a terminal outside SSH,
-with every profile on, including the opt-in ones, evaluates the `if:` condition
-of each Zi call and runs its `atinit` and `atload` hooks while `curl` and `wget`
-hang, in Warp and outside it, and fails unless a command typed afterwards is
-answered without either one starting.
+`tests/deferred-load.zsh` fails when starting `zshrc.zsh` runs a `curl` or `wget`
+download that keeps a typed command waiting, in Warp or outside it. It starts the
+configuration with every profile on while both programs hang, runs the `if:`
+conditions and the `atinit` and `atload` hooks of its Zi calls, and then types a
+command. It also fails if either program starts at all. It does not cover network
+calls by `git`, a plugin's own code, or hooks that run when Zi installs or updates.
 
 `tests/upstream-smoke.zsh` is a separate advisory integration test. It requires
 network access and a PTY-capable Zsh, installs real Zi into a fresh temporary
