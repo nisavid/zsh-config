@@ -32,7 +32,8 @@ readonly -a reviewed_segments=(
   background_jobs         # shell state
   direnv                  # environment
   asdf                    # files; with legacy version files on, it also runs each plugin's
-                          # `parse-legacy-file`. The Node plugin's uses the network for `lts/*`
+                          # `parse-legacy-file`. The Node plugin's uses the network for `lts`
+                          # and `lts/*`
   virtualenv              # environment and files; local `python` only to show its version, which is off
   anaconda                # environment, and the local `python --version`
   pyenv                   # environment and version files
@@ -56,7 +57,7 @@ readonly -a reviewed_segments=(
   google_app_cred         # the local `jq` on the credentials file
   toolbox                 # environment and a local file
   context                 # shell state and environment
-  nordvpn                 # a local socket to its daemon; reads time out after 0.25 seconds
+  nordvpn                 # nothing: Powerlevel10k has this segment turned off
   ranger                  # environment
   yazi                    # environment
   nnn                     # environment
