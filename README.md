@@ -87,8 +87,9 @@ TODO: Identify/track/report/fix that bug.
   program: `aws_eb_env` (`eb`), `haskell_stack` (`stack`), `kubecontext`
   (`kubectl`), and `taskwarrior` (`task`). To turn one back on, uncomment its
   name in `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS` in both `p10k-fancy.zsh` and
-  `p10k-plain.zsh`. Two tests then fail until you also remove the segment's line
-  from the list in `tests/prompt-cloud.zsh` and the program from `stand_ins` in
+  `p10k-plain.zsh`. Two tests then fail until you also add the name to
+  `reviewed_segments` in `tests/prompt-cloud.zsh`, with a comment that says what
+  it waits for, and remove the program from `stand_ins` in
   `tests/upstream-prompt.zsh`.
 
 - Fetched and generated files (e.g. completions, themes) are cached
@@ -386,21 +387,25 @@ machine paths.
 
 The required test suite is hermetic: it owns its home directories, renderers,
 completion state, `manpath`, and Git repositories. It requires Zsh 5.9 or newer
-with the `zsh/zpty`, `zsh/zselect`, and `zsh/datetime` modules, Git, and
-standard Unix tools (`cat`, `chmod`, `cmp`, `cp`, `env`, `grep`, `ln`, `mkdir`,
-`mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`, `sleep`, `touch`, `tr`, and
-`wc`, plus `nproc` and `uname` on Linux). Run all nine repository tests through
-the stable entrypoint:
+with the `zsh/datetime`, `zsh/files`, `zsh/sched`, `zsh/zpty`, and `zsh/zselect`
+modules, Git, and standard Unix tools (`cat`, `chmod`, `cmp`, `cp`, `env`,
+`grep`, `ln`, `mkdir`, `mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`,
+`sleep`, `touch`, `tr`, and `wc`, plus `nproc` and `uname` on Linux). Run all
+nine repository tests through the stable entrypoint:
 
 ```shell
 zsh tests/run.zsh
 ```
 
+`tests/deferred-load.zsh` runs the `atinit` and `atload` hooks of the Zi calls
+while `curl` and `wget` hang, in Warp and outside it, and fails unless a command
+typed afterwards is answered without either one starting.
+
 `tests/upstream-smoke.zsh` is a separate advisory integration test. It requires
 network access and a PTY-capable Zsh, installs real Zi into a fresh temporary
-home, and performs two interactive startups. Required pull-request checks use
-only the hermetic suite; the upstream smoke runs weekly and on manual dispatch
-so an upstream outage cannot block an otherwise portable configuration change.
+home, and performs two interactive startups. Required pull-request checks do not
+run it; it runs weekly and on manual dispatch, so an upstream outage cannot
+block an otherwise portable configuration change.
 Each startup must reach its first prompt within
 `UPSTREAM_SMOKE_PROMPT_TIMEOUT_SECONDS` of wall-clock time (default 900), and
 fails sooner if it prints nothing for `UPSTREAM_SMOKE_PROMPT_IDLE_TIMEOUT_SECONDS`
@@ -411,13 +416,18 @@ own (unless a `result.txt` is already there), with each startup's transcript
 (`startup-N.timing`). A run cancelled by a signal, such as the job timeout, or
 ended by a fatal shell error leaves none of these files.
 
-`tests/upstream-prompt.zsh` is a second advisory test in the same workflow. It
-fetches the real Powerlevel10k and starts this configuration in a plain
-terminal with both prompt files. Stand-ins for `az`, `eb`, `gcloud`, `kubectl`,
-`stack`, and `task` hang if anything starts them, so it fails when a prompt waits
-for one. The required `tests/prompt-cloud.zsh` works offline, without the theme:
-it runs this configuration's own cloud segments, and fails if a built-in segment
-that waits for one of those tools is enabled.
+`tests/upstream-prompt.zsh` starts this configuration with the real
+Powerlevel10k. Stand-ins for `az`, `curl`, `eb`, `gcloud`, `kubectl`, `stack`,
+`task`, and `wget` hang if anything starts them. It requires `zsh -c true` and
+`zsh -lc true` to finish, and typed commands to be answered in a plain terminal,
+with both prompt files and also without `gcloud`. Each required platform job
+runs it with `UPSTREAM_PROMPT_THEME_DIR` naming a checkout of Powerlevel10k at
+the commit set in `.github/workflows/zsh-config.yml`. Without that variable it
+fetches the newest Powerlevel10k, as the weekly upstream workflow does.
+
+The required `tests/prompt-cloud.zsh` works offline, without the theme. It runs
+this configuration's own cloud segments, and fails if either prompt file enables
+a segment that is not on its reviewed list.
 
 <a id="readme-installation"></a>
 
