@@ -94,6 +94,12 @@ launcher_path=$(
 [[ :$launcher_path: != *:$mise_shims:* ]] ||
   fail 'the launcher phase must leave out the mise shims directory'
 
+mkdir -p -- $tmpdir/xdg-data/mise/shims
+XDG_DATA_HOME=$tmpdir/xdg-data
+path=( /usr/bin /bin )
+source $repo_root/startup.zsh zshenv "$OSTYPE"
+expect_mise_order 'XDG_DATA_HOME' $tmpdir/xdg-data/mise/shims
+
 # mise reads MISE_SHIMS_DIR first, then MISE_DATA_DIR.
 mkdir -p -- $tmpdir/mise-data/shims $tmpdir/mise-shims
 MISE_DATA_DIR=$tmpdir/mise-data
