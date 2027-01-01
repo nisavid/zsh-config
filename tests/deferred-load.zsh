@@ -6,9 +6,9 @@
 #
 # It starts the real configuration in an interactive terminal that is neither a
 # login shell nor an SSH session, with every profile on, while `curl` and `wget`
-# hang. A stand-in for Zi evaluates the `if:` conditions and runs the `atinit`
-# and `atload` hooks of the Zi calls that zshrc.zsh makes there, the deferred
-# ones after the first prompt. Then it types a command.
+# hang. A stand-in for Zi, which downloads nothing, evaluates `if:` and runs
+# `atinit` and `atload` hooks of the Zi calls that zshrc.zsh makes there, the
+# deferred ones after the first prompt. Then it types a command.
 #
 # It covers only the code that runs in that terminal on the computer that runs
 # the test, not code for a login shell, an SSH session, or another system, nor
