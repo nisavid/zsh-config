@@ -79,8 +79,22 @@ TODO: Identify/track/report/fix that bug.
     (a slow interrogation of the filesystem) or `which` (likewise, but with an
     additional program execution).
 
+- The prompt does not wait for `az`, `eb`, `gcloud`, `kubectl`, `stack`, or
+  `task`. Powerlevel10k can still make the first prompt wait while it downloads
+  `gitstatusd`, which reads Git status, if there is no usable copy.
+
+  Four Powerlevel10k segments are off because the prompt would wait for a
+  program: `aws_eb_env` (`eb`), `haskell_stack` (`stack`), `kubecontext`
+  (`kubectl`), and `taskwarrior` (`task`). To turn one back on, uncomment its
+  name in `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS` in both `p10k-fancy.zsh` and
+  `p10k-plain.zsh`. Two tests then fail until you also remove the segment's line
+  from the list in `tests/prompt-cloud.zsh` and the program from `stand_ins` in
+  `tests/upstream-prompt.zsh`.
+
 - Fetched and generated files (e.g. completions, themes) are cached
-  and only refreshed on explicit update.
+  and only refreshed on explicit update. The Elm package list is no longer
+  refreshed at every start; to refresh it, run
+  `mkdir -p ~/.elm && (setopt clobber; elm-completion-update)`.
 
 [**Powerlevel10k Instant Prompt**]: https://github.com/romkatv/powerlevel10k?tab=readme-ov-file#instant-prompt
 [`$commands`]: https://zsh.sourceforge.io/Doc/Release/Zsh-Modules.html#index-commands
@@ -375,7 +389,7 @@ completion state, `manpath`, and Git repositories. It requires Zsh 5.9 or newer
 with the `zsh/zpty`, `zsh/zselect`, and `zsh/datetime` modules, Git, and
 standard Unix tools (`cat`, `chmod`, `cmp`, `cp`, `env`, `grep`, `ln`, `mkdir`,
 `mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`, `sleep`, `touch`, `tr`, and
-`wc`, plus `nproc` and `uname` on Linux). Run all seven repository tests through
+`wc`, plus `nproc` and `uname` on Linux). Run all nine repository tests through
 the stable entrypoint:
 
 ```shell
@@ -396,6 +410,14 @@ own (unless a `result.txt` is already there), with each startup's transcript
 (`startup-N.stdout`) and a tab-separated record of when that transcript grew
 (`startup-N.timing`). A run cancelled by a signal, such as the job timeout, or
 ended by a fatal shell error leaves none of these files.
+
+`tests/upstream-prompt.zsh` is a second advisory test in the same workflow. It
+fetches the real Powerlevel10k and starts this configuration in a plain
+terminal with both prompt files. Stand-ins for `az`, `eb`, `gcloud`, `kubectl`,
+`stack`, and `task` hang if anything starts them, so it fails when a prompt waits
+for one. The required `tests/prompt-cloud.zsh` works offline, without the theme:
+it runs this configuration's own cloud segments, and fails if a built-in segment
+that waits for one of those tools is enabled.
 
 <a id="readme-installation"></a>
 

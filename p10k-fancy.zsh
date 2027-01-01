@@ -75,14 +75,14 @@
     perlbrew                # perl version from perlbrew (https://github.com/gugod/App-perlbrew)
     phpenv                  # php version from phpenv (https://github.com/phpenv/phpenv)
     scalaenv                # scala version from scalaenv (https://github.com/scalaenv/scalaenv)
-    haskell_stack           # haskell version from stack (https://haskellstack.org/)
-    kubecontext             # current kubernetes context (https://kubernetes.io/)
+    # haskell_stack         # haskell version from stack; can block the prompt: `stack` can download
+    # kubecontext           # current kubernetes context; can block the prompt: waits for `kubectl`
     terraform               # terraform workspace (https://www.terraform.io)
     # terraform_version     # terraform version (https://www.terraform.io)
     aws                     # aws profile (https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-profiles.html)
-    aws_eb_env              # aws elastic beanstalk environment (https://aws.amazon.com/elasticbeanstalk/)
-    azure                   # azure account name (https://docs.microsoft.com/en-us/cli/azure)
-    gcloud                  # google cloud cli account and project (https://cloud.google.com/)
+    # aws_eb_env            # aws elastic beanstalk environment; can block the prompt: `eb list` calls aws
+    azure_profile           # azure account name (see prompt_azure_profile function below)
+    gcloud_config           # google cloud project (see prompt_gcloud_config function below)
     google_app_cred         # google application credentials (https://cloud.google.com/docs/authentication/production)
     toolbox                 # toolbox name (https://github.com/containers/toolbox)
     context                 # user@hostname
@@ -104,7 +104,7 @@
     # swap                  # used swap
     todo                    # todo items (https://github.com/todotxt/todo.txt-cli)
     timewarrior             # timewarrior tracking status (https://timewarrior.net/)
-    taskwarrior             # taskwarrior task count (https://taskwarrior.org/)
+    # taskwarrior           # taskwarrior task count; can block the prompt: waits for `task`
     per_directory_history   # Oh My Zsh per-directory-history local/global indicator
     # cpu_arch              # CPU architecture
     time                    # current time
@@ -1427,84 +1427,65 @@
   # Custom icon.
   # typeset -g POWERLEVEL9K_AWS_EB_ENV_VISUAL_IDENTIFIER_EXPANSION='⭐'
 
-  ##########[ azure: azure account name (https://docs.microsoft.com/en-us/cli/azure) ]##########
-  # Show azure only when the command you are typing invokes one of these tools.
-  # Tip: Remove the next line to always show azure.
-  typeset -g POWERLEVEL9K_AZURE_SHOW_ON_COMMAND='az|terraform|pulumi|terragrunt'
-
-  # POWERLEVEL9K_AZURE_CLASSES is an array with even number of elements. The first element
-  # in each pair defines a pattern against which the current azure account name gets matched.
-  # More specifically, it's P9K_CONTENT prior to the application of context expansion (see below)
-  # that gets matched. If you unset all POWERLEVEL9K_AZURE_*CONTENT_EXPANSION parameters,
-  # you'll see this value in your prompt. The second element of each pair in
-  # POWERLEVEL9K_AZURE_CLASSES defines the account class. Patterns are tried in order. The
-  # first match wins.
-  #
-  # For example, given these settings:
-  #
-  #   typeset -g POWERLEVEL9K_AZURE_CLASSES=(
-  #     '*prod*'  PROD
-  #     '*test*'  TEST
-  #     '*'       OTHER)
-  #
-  # If your current azure account is "company_test", its class is TEST because "company_test"
-  # doesn't match the pattern '*prod*' but does match '*test*'.
-  #
-  # You can define different colors, icons and content expansions for different classes:
-  #
-  #   typeset -g POWERLEVEL9K_AZURE_TEST_FOREGROUND=28
-  #   typeset -g POWERLEVEL9K_AZURE_TEST_VISUAL_IDENTIFIER_EXPANSION='⭐'
-  #   typeset -g POWERLEVEL9K_AZURE_TEST_CONTENT_EXPANSION='> ${P9K_CONTENT} <'
-  typeset -g POWERLEVEL9K_AZURE_CLASSES=(
-      # '*prod*'  PROD    # These values are examples that are unlikely
-      # '*test*'  TEST    # to match your needs. Customize them as needed.
-      '*'         OTHER)
-
+  #####[ azure_profile: azure account name (https://docs.microsoft.com/en-us/cli/azure) ]#####
+  # Show azure_profile only when the command you are typing invokes one of these tools.
+  # Tip: Remove the next line to always show azure_profile.
+  typeset -g POWERLEVEL9K_AZURE_PROFILE_SHOW_ON_COMMAND='az|terraform|pulumi|terragrunt'
   # Azure account name color.
-  typeset -g POWERLEVEL9K_AZURE_OTHER_FOREGROUND=32
-  # Custom icon.
-  # typeset -g POWERLEVEL9K_AZURE_OTHER_VISUAL_IDENTIFIER_EXPANSION='⭐'
+  typeset -g POWERLEVEL9K_AZURE_PROFILE_FOREGROUND=32
 
-  ##########[ gcloud: google cloud account and project (https://cloud.google.com/) ]###########
-  # Show gcloud only when the command you are typing invokes one of these tools.
-  # Tip: Remove the next line to always show gcloud.
-  typeset -g POWERLEVEL9K_GCLOUD_SHOW_ON_COMMAND='gcloud|gcs|gsutil'
-   # Google cloud color.
-  typeset -g POWERLEVEL9K_GCLOUD_FOREGROUND=32
-
-  # Google cloud format. Change the value of POWERLEVEL9K_GCLOUD_PARTIAL_CONTENT_EXPANSION and/or
-  # POWERLEVEL9K_GCLOUD_COMPLETE_CONTENT_EXPANSION if the default is too verbose or not informative
-  # enough. You can use the following parameters in the expansions. Each of them corresponds to the
-  # output of `gcloud` tool.
-  #
-  #   Parameter                | Source
-  #   -------------------------|--------------------------------------------------------------------
-  #   P9K_GCLOUD_CONFIGURATION | gcloud config configurations list --format='value(name)'
-  #   P9K_GCLOUD_ACCOUNT       | gcloud config get-value account
-  #   P9K_GCLOUD_PROJECT_ID    | gcloud config get-value project
-  #   P9K_GCLOUD_PROJECT_NAME  | gcloud projects describe $P9K_GCLOUD_PROJECT_ID --format='value(name)'
-  #
-  # Note: ${VARIABLE//\%/%%} expands to ${VARIABLE} with all occurrences of '%' replaced with '%%'.
-  #
-  # Obtaining project name requires sending a request to Google servers. This can take a long time
-  # and even fail. When project name is unknown, P9K_GCLOUD_PROJECT_NAME is not set and gcloud
-  # prompt segment is in state PARTIAL. When project name gets known, P9K_GCLOUD_PROJECT_NAME gets
-  # set and gcloud prompt segment transitions to state COMPLETE.
-  #
-  # You can customize the format, icon and colors of gcloud segment separately for states PARTIAL
-  # and COMPLETE. You can also hide gcloud in state PARTIAL by setting
-  # POWERLEVEL9K_GCLOUD_PARTIAL_VISUAL_IDENTIFIER_EXPANSION and
-  # POWERLEVEL9K_GCLOUD_PARTIAL_CONTENT_EXPANSION to empty.
-  typeset -g POWERLEVEL9K_GCLOUD_PARTIAL_CONTENT_EXPANSION='${P9K_GCLOUD_PROJECT_ID//\%/%%}'
-  typeset -g POWERLEVEL9K_GCLOUD_COMPLETE_CONTENT_EXPANSION='${P9K_GCLOUD_PROJECT_NAME//\%/%%}'
-
-  # Send a request to Google (by means of `gcloud projects describe ...`) to obtain project name
-  # this often. Negative value disables periodic polling. In this mode project name is retrieved
-  # only when the current configuration, account or project id changes.
-  typeset -g POWERLEVEL9K_GCLOUD_REFRESH_PROJECT_NAME_SECONDS=60
+  # This replaces the built-in azure segment, which can block the prompt: when `jq` finds no
+  # profile, it waits for `az`, even while the segment is hidden. This one only reads the profile
+  # that `az` keeps, and needs `jq`. It runs `jq` again only when the profile changes, or when a
+  # signal such as Ctrl-C stopped the last run.
+  function prompt_azure_profile() {
+    local file=${AZURE_CONFIG_DIR:-$HOME/.azure}/azureProfile.json profile name
+    [[ -f $file && -r $file ]] && (( $+commands[jq] )) || return 0
+    profile=$(<$file)
+    if [[ $profile != ${_azure_profile[1]-} ]]; then
+      # Not `print | jq`: Ctrl-C can stop only `print`, and `jq` then succeeds with no input.
+      name=$(
+        jq -r 'first(.subscriptions[] | select(.isDefault == true) | .name | strings)' \
+          2>/dev/null <<<"$profile"
+      )
+      (( $? < 128 )) || return 0
+      typeset -ga _azure_profile=("$profile" "$name")
+    fi
+    [[ -n ${_azure_profile[2]-} ]] || return 0
+    p10k segment -r -i AZURE_ICON -t "${_azure_profile[2]//\%/%%}"
+  }
 
   # Custom icon.
-  # typeset -g POWERLEVEL9K_GCLOUD_VISUAL_IDENTIFIER_EXPANSION='⭐'
+  # typeset -g POWERLEVEL9K_AZURE_PROFILE_VISUAL_IDENTIFIER_EXPANSION='⭐'
+
+  ##########[ gcloud_config: google cloud project (https://cloud.google.com/) ]###########
+  # Show gcloud_config only when the command you are typing invokes one of these tools.
+  # Tip: Remove the next line to always show gcloud_config.
+  typeset -g POWERLEVEL9K_GCLOUD_CONFIG_SHOW_ON_COMMAND='gcloud|gcs|gsutil'
+  # Google cloud color.
+  typeset -g POWERLEVEL9K_GCLOUD_CONFIG_FOREGROUND=32
+
+  # This replaces the built-in gcloud segment, which can block the prompt: it waits for `gcloud`,
+  # which can use the network, even while the segment is hidden. This one only reads the project ID
+  # from the files that `gcloud` keeps. See `gcloud topic configurations`.
+  function prompt_gcloud_config() {
+    local dir=${CLOUDSDK_CONFIG:-$HOME/.config/gcloud} config=${CLOUDSDK_ACTIVE_CONFIG_NAME:-}
+    local section key value project
+    [[ -n $config || ! -r $dir/active_config ]] || read -r config <$dir/active_config
+    config=$dir/configurations/config_${config:-default}
+    if [[ -f $config && -r $config ]]; then
+      # The last line may have no newline; `read` then fails but still sets `key`.
+      while IFS=$' \t=' read -r key value || [[ -n $key ]]; do
+        [[ $key != \[* ]] || section=$key
+        [[ $section$key != '[core]project' ]] || project=$value
+      done <$config
+    fi
+    project=${CLOUDSDK_CORE_PROJECT:-$project}
+    [[ -z $project ]] || p10k segment -r -i GCLOUD_ICON -t "${project//\%/%%}"
+  }
+
+  # Custom icon.
+  # typeset -g POWERLEVEL9K_GCLOUD_CONFIG_VISUAL_IDENTIFIER_EXPANSION='⭐'
 
   #[ google_app_cred: google application credentials (https://cloud.google.com/docs/authentication/production) ]#
   # Show google_app_cred only when the command you are typing invokes one of these tools.

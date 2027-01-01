@@ -6,9 +6,11 @@ setopt errexit nounset pipefail
 readonly tests_dir=${0:A:h}
 readonly zsh_bin=${commands[zsh]:A}
 readonly -a tests=(
+  deferred-load.zsh
   path-order.zsh
   pprint-file.zsh
   profile-phases.zsh
+  prompt-cloud.zsh
   startup-matrix.zsh
   upstream-smoke-drain.zsh
   upstream-smoke-evidence.zsh
