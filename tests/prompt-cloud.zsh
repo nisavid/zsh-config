@@ -47,6 +47,22 @@ readonly fixture_gcloud=$fixture_home/.config/gcloud
 mkdir -p -- $fixture_bin $fixture_gcloud/configurations $fixture_home/.azure
 mkdir -m 700 -- $fixture_home/run
 
+readonly -a fixture_env=(
+  HOME=$fixture_home
+  ZDOTDIR=$fixture_home
+  XDG_CONFIG_HOME=$fixture_home/.config
+  XDG_CACHE_HOME=$fixture_home/.cache
+  XDG_DATA_HOME=$fixture_home/.local/share
+  XDG_STATE_HOME=$fixture_home/.local/state
+  XDG_RUNTIME_DIR=$fixture_home/run
+  GIT_CONFIG_GLOBAL=/dev/null
+  CLOUDSDK_CONFIG=$fixture_gcloud
+  AZURE_CONFIG_DIR=$fixture_home/.azure
+  PATH=$fixture_bin:/usr/bin:/bin
+  STARTED_FILE=$started_file
+  TERM=dumb
+)
+
 # The stand-ins record their process ID and command line, then hang.
 for cli in az eb gcloud kubectl stack task; do
   print -rl -- \
@@ -71,7 +87,10 @@ print -rl -- '[core]' 'account = work@example.com' \
   >$fixture_gcloud/configurations/config_no-project
 print -rl -- '[core]' 'project = default-project' \
   >$fixture_gcloud/configurations/config_default
-print -r -- '{"subscriptions": [
+print -rn -- $'[core]\nproject = last-line-project' \
+  >$fixture_gcloud/configurations/config_no-newline
+# `az` starts this file with a byte order mark.
+print -r -- $'\xEF\xBB\xBF''{"subscriptions": [
   {"name": "Other", "isDefault": false, "user": {"name": "work@example.com"}},
   {"name": "Fixture", "isDefault": true, "user": {"name": "work@example.com"}}
 ]}' >$fixture_home/.azure/azureProfile.json
@@ -118,21 +137,7 @@ function render_prompt {
   local -A killed
 
   rm -f -- $started_file
-  env -i \
-    HOME=$fixture_home \
-    ZDOTDIR=$fixture_home \
-    XDG_CONFIG_HOME=$fixture_home/.config \
-    XDG_CACHE_HOME=$fixture_home/.cache \
-    XDG_DATA_HOME=$fixture_home/.local/share \
-    XDG_STATE_HOME=$fixture_home/.local/state \
-    XDG_RUNTIME_DIR=$fixture_home/run \
-    GIT_CONFIG_GLOBAL=/dev/null \
-    CLOUDSDK_CONFIG=$fixture_gcloud \
-    AZURE_CONFIG_DIR=$fixture_home/.azure \
-    PATH=$fixture_bin:/usr/bin:/bin \
-    STARTED_FILE=$started_file \
-    TERM=dumb \
-    "$@" \
+  env -i $fixture_env "$@" \
     $zsh_bin -f $tmpdir/driver.zsh $repo_root/$config \
     >$tmpdir/stdout 2>$tmpdir/stderr &
   driver_pid=$!
@@ -193,6 +198,9 @@ for config in p10k-fancy.zsh p10k-plain.zsh; do
   mv -- $tmpdir/active_config $fixture_gcloud/active_config
   expect_line $config 'SEGMENT gcloud_config default-project'
 
+  render_prompt $config CLOUDSDK_ACTIVE_CONFIG_NAME=no-newline
+  expect_line $config 'SEGMENT gcloud_config last-line-project'
+
   render_prompt $config CLOUDSDK_ACTIVE_CONFIG_NAME=no-project
   expect_no_segment $config gcloud_config
 
@@ -210,5 +218,59 @@ if [[ -n $real_jq ]]; then
 else
   print -r -- 'skipped the Azure subscription name check: jq is not installed'
 fi
+
+# Draw several prompts in one shell, and count how often they run `jq`. This
+# stand-in shows the profile text it reads. A signal stops its first run, and it
+# changes the profile while it runs, which must not change the name shown.
+# Remove `jq` first: it can be a link to the real one.
+rm -f -- $fixture_bin/jq
+print -rl -- \
+  '#!/bin/sh' \
+  'echo run >>"$JQ_RUNS"' \
+  '[ "$(wc -l <"$JQ_RUNS")" -gt 1 ] || kill -INT "$$"' \
+  'echo changed >"$AZURE_CONFIG_DIR/azureProfile.json"' \
+  'read -r text' \
+  'case $text in' \
+  '  no-default) ;;' \
+  '  broken) exit 5 ;;' \
+  '  *) echo "$text" ;;' \
+  'esac' \
+  >$fixture_bin/jq
+chmod +x $fixture_bin/jq
+
+print -r -- '
+  source $1
+  function p10k { shown=$@[-1] }
+  for text in one one one two two no-default no-default broken broken; do
+    print -r -- $text >$AZURE_CONFIG_DIR/azureProfile.json
+    shown=nothing
+    prompt_azure_profile
+    runs=(${(f)"$(<$JQ_RUNS)"})
+    print -r -- "$text: showed $shown, $#runs jq runs so far"
+  done
+' >$tmpdir/azure-driver.zsh
+
+readonly expected_azure_prompts='one: showed nothing, 1 jq runs so far
+one: showed one, 2 jq runs so far
+one: showed one, 2 jq runs so far
+two: showed two, 3 jq runs so far
+two: showed two, 3 jq runs so far
+no-default: showed nothing, 4 jq runs so far
+no-default: showed nothing, 4 jq runs so far
+broken: showed nothing, 5 jq runs so far
+broken: showed nothing, 5 jq runs so far'
+
+for config in p10k-fancy.zsh p10k-plain.zsh; do
+  rm -f -- $tmpdir/jq-runs
+  env -i $fixture_env JQ_RUNS=$tmpdir/jq-runs \
+    $zsh_bin -f $tmpdir/azure-driver.zsh $repo_root/$config \
+    </dev/null >$tmpdir/stdout 2>&1 || fail "$config stopped early: $(<$tmpdir/stdout)"
+  [[ "$(<$tmpdir/stdout)" == "$expected_azure_prompts" ]] ||
+    fail "$config did not reuse or renew the Azure name.
+Expected:
+$expected_azure_prompts
+Found:
+$(<$tmpdir/stdout)"
+done
 
 print -r -- 'prompt cloud checks passed'

@@ -1410,19 +1410,23 @@
 
   # This replaces the built-in azure segment, which can block the prompt: when `jq` finds no
   # profile, it waits for `az`, even while the segment is hidden. This one only reads the profile
-  # that `az` keeps, and needs `jq`. It runs `jq` again only when the profile changes.
+  # that `az` keeps, and needs `jq`. It runs `jq` again only when the profile changes, or when a
+  # signal such as Ctrl-C stopped the last run.
   function prompt_azure_profile() {
-    local file=${AZURE_CONFIG_DIR:-$HOME/.azure}/azureProfile.json profile
+    local file=${AZURE_CONFIG_DIR:-$HOME/.azure}/azureProfile.json profile name
     [[ -f $file && -r $file ]] && (( $+commands[jq] )) || return 0
     profile=$(<$file)
-    if [[ $profile != ${_azure_profile_json-} ]]; then
-      typeset -g _azure_profile_json=$profile
-      typeset -g _azure_profile_name=$(
-        jq -r 'first(.subscriptions[] | select(.isDefault == true) | .name | strings)' $file 2>/dev/null
+    if [[ $profile != ${_azure_profile[1]-} ]]; then
+      # Not `print | jq`: Ctrl-C can stop only `print`, and `jq` then succeeds with no input.
+      name=$(
+        jq -r 'first(.subscriptions[] | select(.isDefault == true) | .name | strings)' \
+          2>/dev/null <<<"$profile"
       )
+      (( $? < 128 )) || return 0
+      typeset -ga _azure_profile=("$profile" "$name")
     fi
-    [[ -n $_azure_profile_name ]] || return 0
-    p10k segment -r -i AZURE_ICON -t "${_azure_profile_name//\%/%%}"
+    [[ -n ${_azure_profile[2]-} ]] || return 0
+    p10k segment -r -i AZURE_ICON -t "${_azure_profile[2]//\%/%%}"
   }
 
   # Custom icon.
@@ -1444,7 +1448,8 @@
     [[ -n $config || ! -r $dir/active_config ]] || read -r config <$dir/active_config
     config=$dir/configurations/config_${config:-default}
     if [[ -f $config && -r $config ]]; then
-      while IFS=$' \t=' read -r key value; do
+      # The last line may have no newline; `read` then fails but still sets `key`.
+      while IFS=$' \t=' read -r key value || [[ -n $key ]]; do
         [[ $key != \[* ]] || section=$key
         [[ $section$key != '[core]project' ]] || project=$value
       done <$config
