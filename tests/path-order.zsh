@@ -17,7 +17,10 @@ fixture_home=$tmpdir/home
 homebrew_prefix=$tmpdir/homebrew
 late_prefix=$tmpdir/late
 shim_dir=$fixture_home/.local/lib/secret-exec/bin
-mkdir -p -- $homebrew_prefix/bin $late_prefix/bin $shim_dir
+vite_bin=$fixture_home/.vite-plus/bin
+mise_shims=$fixture_home/.local/share/mise/shims
+bun_bin=$fixture_home/.bun/bin
+mkdir -p -- $homebrew_prefix/bin $late_prefix/bin $shim_dir $vite_bin $bun_bin
 
 print -rl -- '#!/usr/bin/env zsh' 'exit 0' >$shim_dir/k9s
 print -rl -- '#!/usr/bin/env zsh' 'exit 0' >$homebrew_prefix/bin/k9s
@@ -25,7 +28,7 @@ chmod +x $shim_dir/k9s $homebrew_prefix/bin/k9s
 
 HOME=$fixture_home
 PATH=$shim_dir:/usr/bin:/bin
-unset BIN_HOME APPIMAGE_HOME KREW_ROOT KDE_SRC VP_HOME PNPM_HOME
+unset BIN_HOME APPIMAGE_HOME KREW_ROOT KDE_SRC VP_HOME PNPM_HOME MISE_DATA_DIR MISE_SHIMS_DIR
 XDG_DATA_HOME=$fixture_home/.local/share
 HOMEBREW_PREFIX=$homebrew_prefix
 source $repo_root/startup.zsh zshenv "$OSTYPE"
@@ -52,5 +55,54 @@ done
   fail 'the final startup phase must remove duplicate integration PATH entries'
 (( late_count == 1 )) ||
   fail 'the final startup phase must preserve unique integration PATH entries'
+
+(( ! ${path[(I)$mise_shims]} )) ||
+  fail 'the mise shims directory must stay off PATH when it does not exist'
+
+mkdir -p -- $mise_shims
+for tool in $vite_bin/node $mise_shims/{node,corepack} $homebrew_prefix/bin/corepack; do
+  print -rl -- '#!/usr/bin/env zsh' 'exit 0' >$tool
+  chmod +x $tool
+done
+
+function expect_mise_order {
+  local label=$1 expected_shims=$2
+  integer vite_index=${path[(I)$vite_bin]}
+  (( vite_index )) || fail "$label must keep the Vite+ directory on PATH"
+  [[ $path[vite_index+1] == $expected_shims && $path[vite_index+2] == $bun_bin ]] ||
+    fail "$label must put the mise shims directory right after Vite+ and before the other toolchains"
+  [[ ${#${(M)path:#$expected_shims}} == 1 ]] ||
+    fail "$label must keep exactly one mise shims PATH entry"
+}
+
+source $repo_root/startup.zsh zshenv "$OSTYPE"
+expect_mise_order 'the all-process phase' $mise_shims
+[[ ${commands[node]} == $vite_bin/node ]] ||
+  fail 'command lookup must prefer the Vite+ node over the mise shim'
+[[ ${commands[corepack]} == $mise_shims/corepack ]] ||
+  fail 'command lookup must find corepack through the mise shim'
+
+path=( $mise_shims $late_prefix/bin ${path:#$mise_shims} )
+source $repo_root/startup.zsh zshrc-final "$OSTYPE"
+expect_mise_order 'the final startup phase' $mise_shims
+
+launcher_path=$(
+  PATH=/usr/bin:/bin
+  source $repo_root/startup.zsh launcher "$OSTYPE"
+  print -r -- $PATH
+)
+[[ :$launcher_path: != *:$mise_shims:* ]] ||
+  fail 'the launcher phase must leave out the mise shims directory'
+
+# mise reads MISE_SHIMS_DIR first, then MISE_DATA_DIR.
+mkdir -p -- $tmpdir/mise-data/shims $tmpdir/mise-shims
+MISE_DATA_DIR=$tmpdir/mise-data
+path=( /usr/bin /bin )
+source $repo_root/startup.zsh zshenv "$OSTYPE"
+expect_mise_order 'MISE_DATA_DIR' $tmpdir/mise-data/shims
+MISE_SHIMS_DIR=$tmpdir/mise-shims
+path=( /usr/bin /bin )
+source $repo_root/startup.zsh zshenv "$OSTYPE"
+expect_mise_order 'MISE_SHIMS_DIR' $tmpdir/mise-shims
 
 print -r -- 'path-order checks passed'

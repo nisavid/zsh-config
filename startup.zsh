@@ -48,6 +48,10 @@ function {
   fi
   [[ -z $homebrew_prefix ]] || typeset -gx HOMEBREW_PREFIX=$homebrew_prefix
 
+  # mise's own lookup order, except for a `shims_dir` set only in its config file
+  local mise_data=${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}
+  local mise_shims=${MISE_SHIMS_DIR:-$mise_data/shims}
+
   local -a candidate_specs managed_paths new_path original_path
   candidate_specs=(
     core optional $HOME/.local/lib/secret-exec/bin
@@ -56,6 +60,7 @@ function {
     developer optional $KREW_ROOT/bin
     core optional $HOME/.orbstack/bin
     developer optional $VP_HOME/bin
+    developer optional $mise_shims
     developer optional $HOME/.bun/bin
     developer optional $PNPM_HOME/bin
     developer optional $HOME/.cargo/bin
