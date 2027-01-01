@@ -1,11 +1,14 @@
 #!/usr/bin/env -S zsh -f
 # Some of Powerlevel10k's built-in segments make the prompt wait for a cloud or
-# project CLI. Start the real configuration in a plain terminal with the real
-# Powerlevel10k while those CLIs hang, and require typed commands to answer
-# promptly without any of those CLIs starting.
+# project CLI. Start the real configuration with the real Powerlevel10k while
+# those CLIs and the downloaders hang. Require `zsh -c true` and `zsh -lc true`
+# to finish, and typed commands in a plain terminal, with and without `gcloud`,
+# to answer promptly, all without any of those programs starting.
 #
-# This fetches Powerlevel10k, so it is an advisory test like upstream-smoke.zsh.
-# tests/prompt-cloud.zsh covers the same rule offline.
+# UPSTREAM_PROMPT_THEME_DIR names the copy of Powerlevel10k to use. The required
+# checks set it to one fixed version. Without it, this fetches the newest
+# version, as the weekly advisory run does. tests/prompt-cloud.zsh checks which
+# segments are enabled, offline.
 
 emulate -L zsh
 setopt errexit nounset pipefail
@@ -16,14 +19,18 @@ readonly terminal=upstream-prompt
 # A plain startup may take a while on a slow runner; an answer may not.
 readonly startup_timeout_seconds=30
 readonly answer_timeout_seconds=5
+# For a whole `zsh -c` or `zsh -lc` run.
+readonly command_timeout_seconds=10
 readonly project_id=fixture-project-id
 
 zmodload zsh/datetime zsh/zpty zsh/zselect
+zmodload -F zsh/files b:zf_ln
 tmpdir=$(mktemp -d)
 readonly tmpdir
 readonly started_file=$tmpdir/started
 readonly shell_pid_file=$tmpdir/shell-pid
 output=$tmpdir/output
+integer command_pid=0
 
 function stop_terminal {
   local pid command_line
@@ -41,6 +48,7 @@ function stop_terminal {
 }
 
 function clean_up {
+  (( command_pid == 0 )) || kill -KILL $command_pid 2>/dev/null || true
   stop_terminal
   rm -rf -- $tmpdir
 }
@@ -51,7 +59,7 @@ trap 'clean_up; exit 1' HUP INT TERM
 function fail {
   if [[ -e $started_file ]]; then
     local -a started=(${(f)"$(<$started_file)"})
-    print -ru2 -- "the prompt started: ${(j:; :)${(@)started#* }}"
+    print -ru2 -- "started: ${(j:; :)${(@)started#* }}"
   fi
   if [[ -s $output ]]; then
     print -ru2 -- 'last terminal output:'
@@ -62,10 +70,17 @@ function fail {
   exit 1
 }
 
-readonly theme_dir=$tmpdir/powerlevel10k
-env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
-  git clone --quiet --depth=1 https://github.com/romkatv/powerlevel10k.git $theme_dir ||
-  fail 'could not fetch Powerlevel10k'
+if (( ${+UPSTREAM_PROMPT_THEME_DIR} )); then
+  # A copy that was named and cannot be read fails the test; it is not skipped.
+  [[ -r $UPSTREAM_PROMPT_THEME_DIR/powerlevel10k.zsh-theme ]] ||
+    fail "UPSTREAM_PROMPT_THEME_DIR has no readable powerlevel10k.zsh-theme: ${(qqq)UPSTREAM_PROMPT_THEME_DIR}"
+  readonly theme_dir=${UPSTREAM_PROMPT_THEME_DIR:A}
+else
+  readonly theme_dir=$tmpdir/powerlevel10k
+  env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+    git clone --quiet --depth=1 https://github.com/romkatv/powerlevel10k.git $theme_dir ||
+    fail 'could not fetch Powerlevel10k'
+fi
 
 readonly fixture_home=$tmpdir/home
 readonly fixture_zdotdir=$fixture_home/.config/zsh
@@ -95,8 +110,9 @@ print -rl -- \
   'function zicdreplay { : }' \
   >$fixture_zi/zi.zsh
 
-# Each stand-in records its process ID and command line, then hangs.
-readonly -a stand_ins=(az eb gcloud kubectl stack task)
+# Each stand-in records its process ID and command line, then hangs. `curl` and
+# `wget` are here so that a download at startup fails the test too.
+readonly -a stand_ins=(az curl eb gcloud kubectl stack task wget)
 for cli in $stand_ins; do
   print -rl -- \
     '#!/bin/sh' \
@@ -106,8 +122,8 @@ for cli in $stand_ins; do
   chmod +x $fixture_bin/$cli
 done
 
-# In this project directory, each of those built-in segments would start its CLI.
-# The one for Azure would because there is no profile to read.
+# In this project directory, each built-in segment for one of those CLIs would
+# start it. The one for Azure would because there is no profile to read.
 print -rn -- fixture >$fixture_gcloud/active_config
 print -rl -- '[core]' 'account = fixture@example.com' "project = $project_id" \
   >$fixture_gcloud/configurations/config_fixture
@@ -144,9 +160,42 @@ readonly -a fixture_env=(
   skip_global_compinit=1
 )
 
+# Run zsh with these arguments, without a terminal, and fail unless it succeeds
+# in time. Leave its standard output in $tmpdir/stdout and its errors in $output.
+function run_zsh {
+  # Name the run without the tracing option.
+  local description="zsh ${${(j: :)${(@q-)@}}#-o sourcetrace }"
+  local -F deadline=$(( EPOCHREALTIME + command_timeout_seconds ))
+  output=$tmpdir/errors
+  $fixture_env TERM=dumb $zsh_bin "$@" </dev/null >$tmpdir/stdout 2>$output &
+  command_pid=$!
+  while kill -0 $command_pid 2>/dev/null; do
+    (( EPOCHREALTIME < deadline )) ||
+      fail "$description did not finish within $command_timeout_seconds seconds"
+    zselect -t 5 || true
+  done
+  wait $command_pid || fail "$description exited with status $?"
+  command_pid=0
+}
+
+# `sourcetrace` lists each file that zsh reads, so that a run that skipped the
+# configuration cannot pass.
+for flags in -c -lc; do
+  run_zsh -o sourcetrace $flags true
+  LC_ALL=C grep -Fq -- "+$fixture_zdotdir/.zshenv:" $output ||
+    fail "zsh $flags true did not read .zshenv"
+  [[ $flags == -c ]] || LC_ALL=C grep -Fq -- "+$fixture_zdotdir/.zprofile:" $output ||
+    fail "zsh $flags true did not read .zprofile"
+  # Give a stand-in that was started in the background time to record itself.
+  zselect -t 50 || true
+  [[ ! -e $started_file ]] || fail "zsh $flags true started a stand-in"
+  print -r -- "zsh $flags true: finished"
+done
+
 # Never let a real CLI run: every name must resolve to its stand-in.
 for cli in $stand_ins; do
-  resolved=$($fixture_env TERM=dumb $zsh_bin -c 'print -r -- ${commands[$1]-}' -- $cli)
+  run_zsh -c 'print -r -- ${commands[$1]-}' -- $cli
+  resolved=$(<$tmpdir/stdout)
   [[ $resolved == $fixture_bin/$cli ]] || fail "$cli resolves to ${resolved:-nothing}, not to its stand-in"
 done
 
@@ -165,8 +214,14 @@ function output_has {
   done
 }
 
+# Start a plain terminal of type $1, and require it to load the prompt file $2.
+# $3 is 1 if the shell is to find `gcloud`, and 0 if not. The other arguments are
+# environment assignments for this terminal.
 function check_prompt {
-  local term=$1
+  local term=$1 config=$2 has_gcloud=$3
+  shift 3
+  local label=$config
+  (( has_gcloud )) || label+=' without gcloud'
   local -F asked
   output=$tmpdir/output-$term
   : >$output
@@ -174,34 +229,46 @@ function check_prompt {
   # A wide terminal leaves room for the segments on the right.
   # `exec` replaces the copy of this script that zpty forks. That copy would run
   # clean_up when its terminal closes.
-  zpty -b $terminal "cd ${(q)fixture_project} && exec ${(@q)fixture_env} TERM=$term sh -c \
+  zpty -b $terminal "cd ${(q)fixture_project} && exec ${(@q)fixture_env} ${(@q)@} TERM=$term sh -c \
     'stty cols 200 rows 50; echo \$\$ >\"\$SHELL_PID_FILE\"; exec \"\$0\" -i' ${(q)zsh_bin}"
 
   # The typed text differs from its answer, so an echo cannot pass for one.
   zpty -w $terminal 'print -r -- "FIRST_ANSWER=$(( 40 + 2 ))"'
   output_has FIRST_ANSWER=42 $startup_timeout_seconds ||
-    fail "a plain $term terminal did not answer its first command within $startup_timeout_seconds seconds"
+    fail "$label: a plain $term terminal did not answer its first command within $startup_timeout_seconds seconds"
 
   asked=$EPOCHREALTIME
   zpty -w $terminal 'print -r -- "NEXT_ANSWER=$(( 40 + 3 )):${+functions[p10k]}:$(( WARP_COMPAT ))'\
-':${POWERLEVEL9K_CONFIG_FILE:t}"'
+':${+commands[gcloud]}:${POWERLEVEL9K_CONFIG_FILE:t}"'
   output_has NEXT_ANSWER=43: $answer_timeout_seconds ||
-    fail "a plain $term terminal did not answer a command within $answer_timeout_seconds seconds"
-  output_has "NEXT_ANSWER=43:1:0:$2" $answer_timeout_seconds ||
-    fail "a plain $term terminal did not load Powerlevel10k with $2"
-  printf '%s: answered a command in %.2f seconds\n' $2 $(( EPOCHREALTIME - asked ))
+    fail "$label: a plain $term terminal did not answer a command within $answer_timeout_seconds seconds"
+  output_has "NEXT_ANSWER=43:1:0:$has_gcloud:$config" $answer_timeout_seconds ||
+    fail "$label: expected Powerlevel10k with $config, outside Warp, and \${+commands[gcloud]} to be $has_gcloud"
+  printf '%s: answered a command in %.2f seconds\n' $label $(( EPOCHREALTIME - asked ))
 
   ! output_has $project_id 1 ||
-    fail "$2 showed the Google Cloud project before a Google Cloud command was typed"
+    fail "$label showed the Google Cloud project before a Google Cloud command was typed"
   zpty -w -n $terminal 'gcloud '
   output_has $project_id $answer_timeout_seconds ||
-    fail "$2 did not show the Google Cloud project while a gcloud command was typed"
+    fail "$label did not show the Google Cloud project while a gcloud command was typed"
 
-  [[ ! -e $started_file ]] || fail "$2 started a cloud or project CLI"
+  [[ ! -e $started_file ]] || fail "$label started a stand-in"
   stop_terminal
 }
 
-check_prompt xterm-256color p10k-fancy.zsh
-check_prompt linux p10k-plain.zsh
+check_prompt xterm-256color p10k-fancy.zsh 1
+check_prompt linux p10k-plain.zsh 1
+
+# A computer without `gcloud`: no stand-in for it, and a directory that holds
+# every system program but it. HOMEBREW_PREFIX keeps Homebrew's off PATH.
+rm -- $fixture_bin/gcloud
+readonly system_bin=$tmpdir/system-bin
+mkdir -- $system_bin
+for program in /usr/bin/*(N) /bin/*(N); do
+  [[ ${program:t} == gcloud || -h $system_bin/${program:t} ]] ||
+    zf_ln -s -- $program $system_bin/${program:t}
+done
+check_prompt xterm-256color p10k-fancy.zsh 0 \
+  PATH=$fixture_bin:$system_bin HOMEBREW_PREFIX=$tmpdir/no-homebrew
 
 print -r -- 'upstream prompt checks passed'
