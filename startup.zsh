@@ -51,6 +51,8 @@ function {
   # mise's own lookup order, except for a `shims_dir` set only in its config file
   local mise_data=${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}
   local mise_shims=${MISE_SHIMS_DIR:-$mise_data/shims}
+  # mise can share BIN_HOME, which keeps its own place below
+  [[ ${mise_shims:A} != ${BIN_HOME:A} ]] || mise_shims=
 
   local -a candidate_specs managed_paths new_path original_path
   candidate_specs=(
@@ -60,7 +62,7 @@ function {
     developer optional $KREW_ROOT/bin
     core optional $HOME/.orbstack/bin
     developer optional $VP_HOME/bin
-    developer optional $mise_shims
+    developer optional "$mise_shims"
     developer optional $HOME/.bun/bin
     developer optional $PNPM_HOME/bin
     developer optional $HOME/.cargo/bin

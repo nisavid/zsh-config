@@ -368,7 +368,8 @@ owned by the shared all-process policy.
 [mise] works through its shims directory, which the shared policy puts right
 after Vite+'s when the directory exists, so Vite+'s `node`, `npm`, and `npx` come
 first. The policy follows `MISE_SHIMS_DIR` and `MISE_DATA_DIR`, but not a
-`shims_dir` set in mise's own configuration file. This configuration does not run
+`shims_dir` set in mise's own configuration file. When mise shares `~/.local/bin`,
+that folder keeps its usual place. This configuration does not run
 `mise activate`, so nothing of mise runs at the prompt. Shims pick a tool's
 version for the current directory, but mise's per-directory environment
 variables and `mise shell` need activation.

@@ -105,4 +105,29 @@ path=( /usr/bin /bin )
 source $repo_root/startup.zsh zshenv "$OSTYPE"
 expect_mise_order 'MISE_SHIMS_DIR' $tmpdir/mise-shims
 
+# mise can share ~/.local/bin, which keeps its own place after the toolchains.
+local_bin=$fixture_home/.local/bin
+mkdir -p -- $local_bin
+for shared_shims in $local_bin $local_bin/; do
+  for phase in zshrc-final launcher; do
+    shared_log=$tmpdir/shared-$phase.stderr
+    shared_path=( ${(f)"$(
+      env -i HOME=$fixture_home PATH=/usr/bin:/bin TERM=dumb \
+        HOMEBREW_PREFIX=$homebrew_prefix MISE_SHIMS_DIR=$shared_shims \
+        ${commands[zsh]:A} -fic 'source "$1" "$2" "$OSTYPE"; print -rl -- $path' \
+        -- $repo_root/startup.zsh $phase 2>$shared_log
+    )"} )
+    if grep -Fq 'duplicate managed PATH entry' $shared_log; then
+      fail "$phase must not warn when MISE_SHIMS_DIR is $shared_shims"
+    fi
+    [[ ${#${(M)shared_path:#$local_bin(/|)}} == 1 ]] ||
+      fail "$phase must keep the shared $shared_shims on PATH exactly once"
+    if [[ $phase != launcher ]]; then
+      integer bun_index=${shared_path[(I)$bun_bin]}
+      (( bun_index && bun_index < ${shared_path[(I)$local_bin]} )) ||
+        fail "$phase must keep the shared $shared_shims after the toolchains"
+    fi
+  done
+done
+
 print -r -- 'path-order checks passed'
