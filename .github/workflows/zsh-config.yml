@@ -74,6 +74,20 @@ jobs:
       - name: Run hermetic tests
         run: zsh tests/run.zsh
 
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: d05a1b00f9a61f9578bf9dc19b8451942dde8734
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Check the prompt with the real Powerlevel10k
+        env:
+          # Relative: in a container, `github.workspace` is not the path the job sees.
+          UPSTREAM_PROMPT_THEME_DIR: .ci/powerlevel10k
+        run: zsh tests/upstream-prompt.zsh
+
   debian:
     name: Debian bookworm minimal
     runs-on: ubuntu-24.04
@@ -102,6 +116,20 @@ jobs:
       - name: Run hermetic tests
         run: zsh tests/run.zsh
 
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: d05a1b00f9a61f9578bf9dc19b8451942dde8734
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Check the prompt with the real Powerlevel10k
+        env:
+          # Relative: in a container, `github.workspace` is not the path the job sees.
+          UPSTREAM_PROMPT_THEME_DIR: .ci/powerlevel10k
+        run: zsh tests/upstream-prompt.zsh
+
   ubuntu:
     name: Ubuntu 24.04
     runs-on: ubuntu-24.04
@@ -122,6 +150,20 @@ jobs:
       - name: Run hermetic tests
         run: zsh tests/run.zsh
 
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: d05a1b00f9a61f9578bf9dc19b8451942dde8734
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Check the prompt with the real Powerlevel10k
+        env:
+          # Relative: in a container, `github.workspace` is not the path the job sees.
+          UPSTREAM_PROMPT_THEME_DIR: .ci/powerlevel10k
+        run: zsh tests/upstream-prompt.zsh
+
   cachyos:
     name: CachyOS amd64
     runs-on: ubuntu-24.04
@@ -141,6 +183,20 @@ jobs:
 
       - name: Run hermetic tests
         run: /usr/bin/zsh tests/run.zsh
+
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: d05a1b00f9a61f9578bf9dc19b8451942dde8734
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Check the prompt with the real Powerlevel10k
+        env:
+          # Relative: in a container, `github.workspace` is not the path the job sees.
+          UPSTREAM_PROMPT_THEME_DIR: .ci/powerlevel10k
+        run: /usr/bin/zsh tests/upstream-prompt.zsh
 
   startup-portability:
     name: startup portability
