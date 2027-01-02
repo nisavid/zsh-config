@@ -86,6 +86,7 @@ function {
     presence=$candidate_specs[$(( candidate_index + 1 ))]
     candidate=$candidate_specs[$(( candidate_index + 2 ))]
     [[ -n $candidate ]] || continue
+    [[ $candidate == /* ]] || continue
     [[ $presence == reserved || -d $candidate ]] || continue
     [[ $phase != launcher || $scope == core ]] || continue
     if [[ -n ${managed_seen[$candidate]-} ]]; then

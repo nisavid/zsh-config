@@ -1231,7 +1231,7 @@ grep -Fxq 'LINK_FPATH_COUNT=0' $list_stdout ||
 [[ ! -s $list_stderr ]] ||
   fail 'colon-list or fpath normalization emitted a routine diagnostic'
 
-arithmetic_path='x$(print -ru2 ARITHMETIC_PATH_SUBSCRIPT_EXECUTED)'
+arithmetic_path='/x$(print -ru2 ARITHMETIC_PATH_SUBSCRIPT_EXECUTED)'
 arithmetic_path_log=$tmpdir/arithmetic-path.stderr
 env -i \
   HOME=$fixture_home \

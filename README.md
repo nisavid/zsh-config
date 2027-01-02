@@ -343,7 +343,8 @@ array, directory tests, parameter expansion, and anonymous functions rather
 than subprocesses or leaked helper names. Every Zsh mode receives the same
 ordered, host-relative toolchain paths. Reapplying the policy is idempotent:
 
-- the managed path specification is checked for duplicate exact entries;
+- the managed path specification adds only absolute folders and is checked for
+  duplicate exact entries;
 - inherited exact duplicates are removed while preserving the first effective
   entry;
 - unsafe empty PATH entries are removed;
