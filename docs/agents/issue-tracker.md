@@ -27,7 +27,7 @@ The sub-issue and blocking options need `gh` 2.94 or later.
 
 - **Kind**: apply exactly one of `bug` (something is broken) or `enhancement` (new feature or improvement) to every issue. `documentation` is an optional extra label beside the kind, not a third kind.
 - **State**: apply exactly one triage state label to every open issue. See `docs/agents/triage-labels.md` for the label strings and meanings.
-- **Wayfinder issues**: a map and its child tickets carry their `wayfinder:` label and need no kind or state label.
+- **Wayfinder issues**: the one exception to both rules above. A map and its child tickets carry their `wayfinder:` label and no kind or state label. Triage does not apply to them, so `/triage` leaves them out; the frontier query under **Wayfinding operations** finds the open ones.
 - **Initial state**: an issue the maintainers file themselves starts at the state its intake reached. A report from outside starts at `needs-triage`.
 - **Design before code**: an issue that needs a design before code carries `needs-triage` and says so in its body. Move it to `ready-for-agent` when the design is recorded on the issue.
 
