@@ -162,6 +162,15 @@ jobs:
           path: .ci/powerlevel10k
           persist-credentials: false
 
+      - name: Require a commit from Powerlevel10k's master
+        working-directory: .ci/powerlevel10k
+        run: |
+          git fetch --quiet --no-tags --filter=tree:0 origin '+refs/heads/master:refs/remotes/origin/master'
+          git merge-base --is-ancestor HEAD refs/remotes/origin/master || {
+            echo "The checked-out commit is not on Powerlevel10k's master branch." >&2
+            exit 1
+          }
+
       - name: Check the prompt with the real Powerlevel10k
         env:
           # Relative: in a container, `github.workspace` is not the path the job sees.
