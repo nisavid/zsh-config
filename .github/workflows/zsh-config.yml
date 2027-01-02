@@ -17,6 +17,13 @@ concurrency:
 
 permissions: {}
 
+env:
+  # The Powerlevel10k commit that all four platform jobs run.
+  # Before you change it, give those jobs a secret or a permission, or restore a
+  # cache in any workflow here, read "Moving the tested Powerlevel10k commit" in
+  # README.md.
+  POWERLEVEL10K_COMMIT: d05a1b00f9a61f9578bf9dc19b8451942dde8734
+
 jobs:
   cog_check_job:
     runs-on: ubuntu-latest
@@ -59,8 +66,51 @@ jobs:
             esac
           done
 
+  powerlevel10k-commit:
+    name: Powerlevel10k commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The platform jobs wait for this one. Run nothing from the checkout here.
+      - name: Require a full commit hash
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: ${{ env.POWERLEVEL10K_COMMIT }}
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Require the set Powerlevel10k commit
+        run: |
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
+
+      - name: Require a commit from Powerlevel10k's master
+        working-directory: .ci/powerlevel10k
+        run: |
+          git fetch --quiet --no-tags --filter=tree:0 origin '+refs/heads/master:refs/remotes/origin/master'
+          git merge-base --is-ancestor HEAD refs/remotes/origin/master || {
+            echo "The checked-out commit is not on Powerlevel10k's master branch." >&2
+            exit 1
+          }
+
   macos:
     name: macOS 15
+    needs: [powerlevel10k-commit]
     runs-on: macos-15
     timeout-minutes: 15
     permissions:
@@ -74,8 +124,37 @@ jobs:
       - name: Run hermetic tests
         run: zsh tests/run.zsh
 
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: ${{ env.POWERLEVEL10K_COMMIT }}
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Require the set Powerlevel10k commit
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
+
+      - name: Check the prompt with the real Powerlevel10k
+        env:
+          # Relative: in a container, `github.workspace` is not the path the job sees.
+          UPSTREAM_PROMPT_THEME_DIR: .ci/powerlevel10k
+        run: zsh tests/upstream-prompt.zsh
+
   debian:
     name: Debian bookworm minimal
+    needs: [powerlevel10k-commit]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -102,8 +181,37 @@ jobs:
       - name: Run hermetic tests
         run: zsh tests/run.zsh
 
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: ${{ env.POWERLEVEL10K_COMMIT }}
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Require the set Powerlevel10k commit
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
+
+      - name: Check the prompt with the real Powerlevel10k
+        env:
+          # Relative: in a container, `github.workspace` is not the path the job sees.
+          UPSTREAM_PROMPT_THEME_DIR: .ci/powerlevel10k
+        run: zsh tests/upstream-prompt.zsh
+
   ubuntu:
     name: Ubuntu 24.04
+    needs: [powerlevel10k-commit]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -122,8 +230,37 @@ jobs:
       - name: Run hermetic tests
         run: zsh tests/run.zsh
 
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: ${{ env.POWERLEVEL10K_COMMIT }}
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Require the set Powerlevel10k commit
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
+
+      - name: Check the prompt with the real Powerlevel10k
+        env:
+          # Relative: in a container, `github.workspace` is not the path the job sees.
+          UPSTREAM_PROMPT_THEME_DIR: .ci/powerlevel10k
+        run: zsh tests/upstream-prompt.zsh
+
   cachyos:
     name: CachyOS amd64
+    needs: [powerlevel10k-commit]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -141,6 +278,34 @@ jobs:
 
       - name: Run hermetic tests
         run: /usr/bin/zsh tests/run.zsh
+
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: ${{ env.POWERLEVEL10K_COMMIT }}
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Require the set Powerlevel10k commit
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
+
+      - name: Check the prompt with the real Powerlevel10k
+        env:
+          # Relative: in a container, `github.workspace` is not the path the job sees.
+          UPSTREAM_PROMPT_THEME_DIR: .ci/powerlevel10k
+        run: /usr/bin/zsh tests/upstream-prompt.zsh
 
   startup-portability:
     name: startup portability
@@ -169,7 +334,7 @@ jobs:
 
   portability-gate:
     name: Startup portability gate
-    needs: [macos, debian, ubuntu, cachyos, startup-portability]
+    needs: [powerlevel10k-commit, macos, debian, ubuntu, cachyos, startup-portability]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 1

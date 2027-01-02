@@ -14,6 +14,7 @@ readonly -a tests=(
   startup-matrix.zsh
   upstream-smoke-drain.zsh
   upstream-smoke-evidence.zsh
+  workflow-commands-test.zsh
   zshenv.zsh
 )
 

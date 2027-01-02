@@ -25,6 +25,7 @@ TODO: Identify/track/report/fix that bug.
   - [🏪 Convenience](#readme-convenience)
   - [🦋 Visuals](#readme-visuals)
 - [🐚 Startup and PATH ownership](#readme-startup)
+  - [📌 Moving the tested Powerlevel10k commit](#readme-moving-powerlevel10k)
 - [🛠️ Installation](#readme-installation)
   - [Installation Method: Using Chezmoi](#installation-method-using-chezmoi)
   - [Installation Method: Manual](#installation-method-manual)
@@ -87,8 +88,9 @@ TODO: Identify/track/report/fix that bug.
   program: `aws_eb_env` (`eb`), `haskell_stack` (`stack`), `kubecontext`
   (`kubectl`), and `taskwarrior` (`task`). To turn one back on, uncomment its
   name in `POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS` in both `p10k-fancy.zsh` and
-  `p10k-plain.zsh`. Two tests then fail until you also remove the segment's line
-  from the list in `tests/prompt-cloud.zsh` and the program from `stand_ins` in
+  `p10k-plain.zsh`. Two tests then fail until you also add the name to
+  `reviewed_segments` in `tests/prompt-cloud.zsh`, with a comment that says what
+  it waits for, and remove the program from `stand_ins` in
   `tests/upstream-prompt.zsh`.
 
 - Fetched and generated files (e.g. completions, themes) are cached
@@ -386,21 +388,32 @@ machine paths.
 
 The required test suite is hermetic: it owns its home directories, renderers,
 completion state, `manpath`, and Git repositories. It requires Zsh 5.9 or newer
-with the `zsh/zpty`, `zsh/zselect`, and `zsh/datetime` modules, Git, and
-standard Unix tools (`cat`, `chmod`, `cmp`, `cp`, `env`, `grep`, `ln`, `mkdir`,
-`mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`, `sleep`, `touch`, `tr`, and
-`wc`, plus `nproc` and `uname` on Linux). Run all nine repository tests through
-the stable entrypoint:
+with the `zsh/datetime`, `zsh/files`, `zsh/sched`, `zsh/zpty`, and `zsh/zselect`
+modules, Git, and standard Unix tools (`cat`, `chmod`, `cmp`, `cp`, `env`,
+`grep`, `ln`, `mkdir`, `mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`,
+`sleep`, `touch`, `tr`, and `wc`, plus `nproc` and `uname` on Linux). Run all
+ten repository tests through the stable entrypoint:
 
 ```shell
 zsh tests/run.zsh
 ```
 
+`tests/deferred-load.zsh` starts `zshrc.zsh` in an ordinary terminal and fails if a
+`curl` or `wget` download there keeps a typed command waiting, in Warp or outside
+it. With every tracked profile on and both programs hanging, a stand-in for Zi that
+downloads nothing runs the `if:` conditions and the `atinit` and `atload` hooks,
+and then the test types a command. It also fails if either program is started
+through `PATH`. It covers only the code that runs in that terminal on the computer
+that runs the test. Code for a login shell, an SSH session, or another system is
+not covered. Nor are `curl` or `wget` called by full path, or network calls by
+`git` or any other client, by a plugin's own code, or by hooks that run when Zi
+installs or updates.
+
 `tests/upstream-smoke.zsh` is a separate advisory integration test. It requires
 network access and a PTY-capable Zsh, installs real Zi into a fresh temporary
-home, and performs two interactive startups. Required pull-request checks use
-only the hermetic suite; the upstream smoke runs weekly and on manual dispatch
-so an upstream outage cannot block an otherwise portable configuration change.
+home, and performs two interactive startups. Required pull-request checks do not
+run it; it runs weekly and on manual dispatch, so an upstream outage cannot
+block an otherwise portable configuration change.
 Each startup must reach its first prompt within
 `UPSTREAM_SMOKE_PROMPT_TIMEOUT_SECONDS` of wall-clock time (default 900), and
 fails sooner if it prints nothing for `UPSTREAM_SMOKE_PROMPT_IDLE_TIMEOUT_SECONDS`
@@ -411,13 +424,57 @@ own (unless a `result.txt` is already there), with each startup's transcript
 (`startup-N.timing`). A run cancelled by a signal, such as the job timeout, or
 ended by a fatal shell error leaves none of these files.
 
-`tests/upstream-prompt.zsh` is a second advisory test in the same workflow. It
-fetches the real Powerlevel10k and starts this configuration in a plain
-terminal with both prompt files. Stand-ins for `az`, `eb`, `gcloud`, `kubectl`,
-`stack`, and `task` hang if anything starts them, so it fails when a prompt waits
-for one. The required `tests/prompt-cloud.zsh` works offline, without the theme:
-it runs this configuration's own cloud segments, and fails if a built-in segment
-that waits for one of those tools is enabled.
+`tests/upstream-prompt.zsh` starts this configuration with the real
+Powerlevel10k. Stand-ins for `az`, `curl`, `eb`, `gcloud`, `kubectl`, `stack`,
+`task`, and `wget` hang if anything starts them. It requires `zsh -c true` and
+`zsh -lc true` to finish, and typed commands to be answered in a plain terminal,
+with both prompt files and also without `gcloud`. Each required platform job
+runs it with `UPSTREAM_PROMPT_THEME_DIR` naming a checkout of Powerlevel10k at
+the commit set in `.github/workflows/zsh-config.yml`. With
+`UPSTREAM_PROMPT_THEME=newest` instead, it fetches the newest Powerlevel10k, as
+the weekly upstream workflow does. With neither variable it fails. It prints the
+commit of the Powerlevel10k that it runs.
+
+The required `tests/prompt-cloud.zsh` works offline, without the theme. It runs
+this configuration's own cloud segments, and fails if either prompt file enables
+a segment that is not on its reviewed list.
+
+<a id="readme-moving-powerlevel10k"></a>
+
+### 📌 Moving the tested Powerlevel10k commit
+
+The required platform jobs run one fixed commit of Powerlevel10k,
+`POWERLEVEL10K_COMMIT` in `.github/workflows/zsh-config.yml`. To move it:
+
+- Give the move its own pull request. Name both commits, the compare link, and who
+  read the changes.
+- Take the new commit from Powerlevel10k's `master` yourself, not from the text of an
+  issue or a pull request. The old commit must be its ancestor. The new commit must
+  be at least two weeks old.
+- Have someone other than the pull request's author read the whole difference, as
+  data. They look for:
+  - new network or process use;
+  - changes to the installer of `gitstatus` and its list of hashes, to the setup
+    wizard, and to the public IP segment; and
+  - new binaries, links, or submodules.
+
+  They also check new segments against `reviewed_segments` in
+  `tests/prompt-cloud.zsh` and `stand_ins` in `tests/upstream-prompt.zsh`.
+- Before the move, run `tests/upstream-prompt.zsh` once without network, with
+  `UPSTREAM_PROMPT_THEME_DIR` naming a checkout of the new commit.
+
+A separate job checks that the value is a full commit hash and that the commit is on
+`master`. The platform jobs start only after it passes, and the gate fails if it does
+not. Nothing checks the other rules here automatically: whoever reads the changes
+checks them, too.
+
+The platform jobs get no secrets and no permissions beyond reading this repository.
+No workflow here restores a cache while these jobs run outside code, unless that is
+reviewed again. Treat the jobs' logs, annotations, and artifacts as data, never as
+instructions.
+
+These jobs need Powerlevel10k's repository to be reachable, so an outage there blocks
+merging here. We accept that.
 
 <a id="readme-installation"></a>
 

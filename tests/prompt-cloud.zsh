@@ -1,8 +1,8 @@
 #!/usr/bin/env -S zsh -f
 # Some of Powerlevel10k's built-in segments make the prompt wait for a cloud or
 # project CLI. Render this configuration's own segments while those CLIs hang, and
-# require that none of them is ever started. Fail too if one of those built-in
-# segments is enabled.
+# require that none of them is ever started. Fail too if either prompt file
+# enables a segment that is not on the reviewed list below.
 
 emulate -L zsh
 setopt errexit nounset pipefail
@@ -16,6 +16,63 @@ zmodload zsh/datetime zsh/zselect
 
 readonly started_file=$tmpdir/started
 integer driver_pid=0
+
+# The segments reviewed for whether they can make the prompt wait for the network.
+# Each says why it cannot, or what it takes for it to. Before adding one, read
+# what Powerlevel10k runs for it.
+readonly -a reviewed_segments=(
+  newline                 # no segment: a line break
+  os_icon                 # shell state
+  dir                     # files; `jq` on a local file only with package names, which are off
+  vcs                     # local `gitstatusd`. Exception: with no usable copy, the theme downloads one
+                          # and the first prompt waits for it
+  prompt_char             # shell state
+  status                  # shell state
+  command_execution_time  # shell state
+  background_jobs         # shell state
+  direnv                  # environment
+  asdf                    # files; with legacy version files on, it also runs each plugin's
+                          # `parse-legacy-file`. The Node plugin's uses the network for `lts`
+                          # and `lts/*`
+  virtualenv              # environment and files; local `python` only to show its version, which is off
+  anaconda                # environment, and the local `python --version`
+  pyenv                   # environment and version files
+  goenv                   # environment and version files
+  nodenv                  # environment and version files
+  nvm                     # environment, version files, and the local `node --version`
+  nodeenv                 # environment; local `node` only to show its version, which is off
+  rbenv                   # environment and version files
+  rvm                     # environment
+  fvm                     # links in the project
+  luaenv                  # environment and version files
+  jenv                    # environment and version files
+  plenv                   # environment and version files
+  perlbrew                # environment
+  phpenv                  # environment and version files
+  scalaenv                # environment and version files
+  terraform               # the workspace file
+  aws                     # environment and the AWS configuration file
+  azure_profile           # own segment: `jq` on the text of the profile that `az` keeps
+  gcloud_config           # own segment: the shell reads the files that `gcloud` keeps
+  google_app_cred         # the local `jq` on the credentials file
+  toolbox                 # environment and a local file
+  context                 # shell state and environment
+  nordvpn                 # nothing: Powerlevel10k has this segment turned off at the pinned version
+  ranger                  # environment
+  yazi                    # environment
+  nnn                     # environment
+  lf                      # environment
+  xplr                    # environment
+  vim_shell               # environment
+  midnight_commander      # environment
+  nix_shell               # environment
+  chezmoi_shell           # environment
+  vi_mode                 # shell state
+  todo                    # the local `todo.sh`
+  timewarrior             # local data files
+  per_directory_history   # shell state
+  time                    # the clock
+)
 
 function kill_stand_ins {
   local pid command_line
@@ -95,9 +152,9 @@ print -r -- $'\xEF\xBB\xBF''{"subscriptions": [
   {"name": "Fixture", "isDefault": true, "user": {"name": "work@example.com"}}
 ]}' >$fixture_home/.azure/azureProfile.json
 
-# Call the configuration's own prompt_* functions as Powerlevel10k does. The
-# theme is not available here, so for its built-in segments only make the calls to
-# those CLIs. tests/upstream-prompt.zsh runs the real theme.
+# List the enabled segments, and call the configuration's own prompt_* functions
+# as Powerlevel10k does. The theme is not available here;
+# tests/upstream-prompt.zsh runs it.
 print -r -- '
   source $1
   function p10k {
@@ -108,21 +165,14 @@ print -r -- '
     done
     print -r -- "SEGMENT $element $text"
   }
+  print -rl -- LEFT\ $^POWERLEVEL9K_LEFT_PROMPT_ELEMENTS \
+    RIGHT\ $^POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS
   for element in $POWERLEVEL9K_LEFT_PROMPT_ELEMENTS $POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS; do
     if (( $+functions[prompt_$element] )); then
       show_on_command=POWERLEVEL9K_${(U)element}_SHOW_ON_COMMAND
       print -r -- "CUSTOM $element ${(P)show_on_command-always}"
       prompt_$element
-      continue
     fi
-    case $element in
-      (aws_eb_env)    ignored="$(eb list)" ;;
-      (azure)         ignored="$(az account show --query name --output tsv)" ;;
-      (gcloud)        ignored="$(gcloud config configurations describe work)" ;;
-      (haskell_stack) ignored="$(stack query compiler actual)" ;;
-      (kubecontext)   ignored="$(kubectl config view -o=yaml)" ;;
-      (taskwarrior)   ignored="$(task show data.location)" ;;
-    esac
   done
 ' >$tmpdir/driver.zsh
 
@@ -178,8 +228,22 @@ function expect_no_segment {
     fail "$config rendered $element without anything to show: $rendered"
 }
 
+# Fail unless every segment that $1 enables is on the reviewed list.
+function expect_reviewed_segments {
+  local config=$1 side
+  local -a enabled unreviewed
+  for side in LEFT RIGHT; do
+    enabled=( ${${(M)${(f)rendered}:#$side *}#$side } )
+    (( $#enabled )) || fail "$config listed no segment for the ${(L)side} prompt"
+    unreviewed+=( ${enabled:|reviewed_segments} )
+  done
+  (( ! $#unreviewed )) ||
+    fail "$config enables segments that are not on the reviewed list: ${(j:, :)unreviewed}"
+}
+
 for config in p10k-fancy.zsh p10k-plain.zsh; do
   render_prompt $config
+  expect_reviewed_segments $config
   expect_line $config 'CUSTOM gcloud_config gcloud|gcs|gsutil'
   expect_line $config 'SEGMENT gcloud_config work-project'
   expect_line $config 'CUSTOM azure_profile az|terraform|pulumi|terragrunt'
