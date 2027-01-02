@@ -348,7 +348,7 @@ ordered, host-relative toolchain paths. Reapplying the policy is idempotent:
 - inherited exact duplicates are removed while preserving the first effective
   entry;
 - unsafe empty PATH entries are removed;
-- canonically equivalent existing directories are reduced to the first
+- canonically equivalent existing absolute directories are reduced to the first
   effective textual entry; and
 - `fpath` and applicable colon-list environment variables receive the same
   exact and canonical normalization. Empty entries with defined default-path
@@ -369,12 +369,12 @@ owned by the shared all-process policy.
 [mise] works through its shims directory, which the shared policy puts right
 after Vite+'s when the directory exists, so Vite+'s `node`, `npm`, and `npx` come
 first. The policy follows `MISE_SHIMS_DIR` and `MISE_DATA_DIR`, but not a
-`shims_dir` set in mise's own configuration file. When mise shares `~/.local/bin`,
-that folder keeps its usual place. This configuration does not run
-`mise activate`, so nothing of mise runs at the prompt. Shims pick a tool's
-version for the current directory and give that tool mise's per-directory
-environment variables. Setting those variables in the shell itself, and
-`mise shell`, need activation.
+`shims_dir` set in mise's own configuration file. When mise shares the
+local-bin folder (`BIN_HOME`), that folder keeps its usual place. This
+configuration does not run `mise activate`, so nothing of mise runs at the
+prompt. Shims pick a tool's version for the current directory and give that tool
+mise's per-directory environment variables. Setting those variables in the shell
+itself, and `mise shell`, need activation.
 
 [mise]: https://mise.jdx.dev/dev-tools/shims.html
 

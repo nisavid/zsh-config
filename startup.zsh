@@ -51,7 +51,7 @@ function {
   # mise's own lookup order, except for a `shims_dir` set only in its config file
   local mise_data=${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}
   local mise_shims=${MISE_SHIMS_DIR:-$mise_data/shims}
-  # mise can share BIN_HOME, which keeps its own place below
+  # mise can share BIN_HOME, which keeps its own place below when absolute
   [[ $BIN_HOME != /* || ${mise_shims:A} != ${BIN_HOME:A} ]] || mise_shims=
 
   local -a candidate_specs managed_paths new_path original_path
@@ -122,7 +122,7 @@ function {
   local -a canonical_output
   local canonical_entry prior_entry
   for inherited_entry in "${new_path[@]}"; do
-    if [[ -d $inherited_entry ]]; then
+    if [[ $inherited_entry == /* && -d $inherited_entry ]]; then
       canonical_entry=${inherited_entry:A}
       prior_entry=${canonical_entries[$canonical_entry]-}
       [[ -z $prior_entry || $prior_entry == $inherited_entry ]] || continue
@@ -160,7 +160,7 @@ function {
         continue
       fi
       list_seen[$list_key]=1
-      if [[ -n $list_entry && -d $list_entry ]]; then
+      if [[ $list_entry == /* && -d $list_entry ]]; then
         canonical_list_entry=${list_entry:A}
         prior_list_entry=${canonical_list_entries[$canonical_list_entry]-}
         [[ -z $prior_list_entry || $prior_list_entry == $list_entry ]] || continue
@@ -194,7 +194,7 @@ function {
   canonical_list_entries=()
   canonical_output=()
   for inherited_entry in "${new_fpath[@]}"; do
-    if [[ -d $inherited_entry ]]; then
+    if [[ $inherited_entry == /* && -d $inherited_entry ]]; then
       canonical_list_entry=${inherited_entry:A}
       prior_list_entry=${canonical_list_entries[$canonical_list_entry]-}
       [[ -z $prior_list_entry || $prior_list_entry == $inherited_entry ]] || continue

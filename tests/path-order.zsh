@@ -133,12 +133,12 @@ for shared_shims in $local_bin $local_bin/; do
     fail "the final startup phase must keep the shared $shared_shims after the toolchains"
 done
 
-# Sharing ~/.local/bin leaves the mise entry empty, and it must not reach PATH.
+# PATH never gains an empty entry.
 MISE_SHIMS_DIR=$local_bin
 path=( /usr/bin /bin )
 source $repo_root/startup.zsh zshenv "$OSTYPE"
 [[ :$PATH: != *::* ]] ||
-  fail 'an empty managed folder must stay off PATH'
+  fail 'PATH must not gain an empty entry'
 
 # PATH takes only absolute folders, even when a relative one exists.
 mkdir -p -- $tmpdir/krew/bin
@@ -162,5 +162,20 @@ MISE_SHIMS_DIR=$local_bin
 path=( /usr/bin /bin )
 source $repo_root/startup.zsh zshenv "$OSTYPE"
 expect_mise_order 'a relative BIN_HOME' $local_bin
+
+# A relative entry does not replace the absolute entry for the same folder.
+cd -q -- $tmpdir
+path=( late/bin $late_prefix/bin /usr/bin /bin )
+INFOPATH=late/bin:$late_prefix/bin
+fpath=( late/bin $late_prefix/bin $fpath )
+source $repo_root/startup.zsh zshrc-final "$OSTYPE"
+(( ${path[(I)late/bin]} )) ||
+  fail 'PATH must keep an inherited relative entry'
+(( ${path[(I)$late_prefix/bin]} )) ||
+  fail 'PATH must keep the absolute entry after a relative one for the same folder'
+[[ :$INFOPATH: == *:$late_prefix/bin:* ]] ||
+  fail 'INFOPATH must keep the absolute entry after a relative one for the same folder'
+(( ${fpath[(I)$late_prefix/bin]} )) ||
+  fail 'fpath must keep the absolute entry after a relative one for the same folder'
 
 print -r -- 'path-order checks passed'
