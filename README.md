@@ -429,8 +429,10 @@ Powerlevel10k. Stand-ins for `az`, `curl`, `eb`, `gcloud`, `kubectl`, `stack`,
 `zsh -lc true` to finish, and typed commands to be answered in a plain terminal,
 with both prompt files and also without `gcloud`. Each required platform job
 runs it with `UPSTREAM_PROMPT_THEME_DIR` naming a checkout of Powerlevel10k at
-the commit set in `.github/workflows/zsh-config.yml`. Without that variable it
-fetches the newest Powerlevel10k, as the weekly upstream workflow does.
+the commit set in `.github/workflows/zsh-config.yml`. With
+`UPSTREAM_PROMPT_THEME=newest` instead, it fetches the newest Powerlevel10k, as
+the weekly upstream workflow does. With neither variable it fails. It prints the
+commit of the Powerlevel10k that it runs.
 
 The required `tests/prompt-cloud.zsh` works offline, without the theme. It runs
 this configuration's own cloud segments, and fails if either prompt file enables

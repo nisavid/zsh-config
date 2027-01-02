@@ -6,9 +6,9 @@
 # to answer promptly, all without any of those programs starting.
 #
 # UPSTREAM_PROMPT_THEME_DIR names the copy of Powerlevel10k to use. The required
-# checks set it to one fixed version. Without it, this fetches the newest
-# version, as the weekly advisory run does. tests/prompt-cloud.zsh checks which
-# segments are enabled, offline.
+# checks set it to one fixed version. UPSTREAM_PROMPT_THEME=newest fetches the
+# newest version instead, as the weekly advisory run does. With neither, the test
+# fails. tests/prompt-cloud.zsh checks which segments are enabled, offline.
 
 emulate -L zsh
 setopt errexit nounset pipefail
@@ -77,12 +77,20 @@ if (( ${+UPSTREAM_PROMPT_THEME_DIR} )); then
   [[ -r $UPSTREAM_PROMPT_THEME_DIR/powerlevel10k.zsh-theme ]] ||
     fail "UPSTREAM_PROMPT_THEME_DIR has no readable powerlevel10k.zsh-theme: ${(qqq)UPSTREAM_PROMPT_THEME_DIR}"
   readonly theme_dir=${UPSTREAM_PROMPT_THEME_DIR:A}
-else
+elif [[ ${UPSTREAM_PROMPT_THEME-} == newest ]]; then
   readonly theme_dir=$tmpdir/powerlevel10k
   env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
     git clone --quiet --depth=1 https://github.com/romkatv/powerlevel10k.git $theme_dir ||
     fail 'could not fetch Powerlevel10k'
+else
+  fail 'set UPSTREAM_PROMPT_THEME_DIR to a copy of Powerlevel10k, or UPSTREAM_PROMPT_THEME=newest to fetch the newest version'
 fi
+
+# Name the repository, so that Git does not report one that contains the copy.
+theme_commit=$(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+  git --git-dir=$theme_dir/.git rev-parse --verify HEAD 2>/dev/null) ||
+  theme_commit='unknown, because the copy is not a Git checkout'
+print -r -- "Powerlevel10k commit: $theme_commit"
 
 readonly fixture_home=$tmpdir/home
 readonly fixture_zdotdir=$fixture_home/.config/zsh
