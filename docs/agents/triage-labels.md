@@ -10,6 +10,8 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
 | `wontfix`                  | `wontfix`            | Will not be actioned                     |
 
+On an issue from outside, a label is not a confirmation. See **From outside** in `docs/agents/issue-tracker.md`.
+
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
 These five strings are canonical here. Changing one means changing this file, `AGENTS.md`, `docs/agents/issue-tracker.md`, and the tracker's own labels in the same change.
