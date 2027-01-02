@@ -10,11 +10,12 @@ Before the first change in a session, check that `GH_REPO=nisavid/zsh-config gh 
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. For a body with several lines, backticks, or `$`, use `--body-file -` with a quoted heredoc (`<<'EOF'`), here and in comments. Otherwise the shell runs or changes parts of the text.
+- **Create an issue**: `gh issue create --title '...' --body "..."`. Single-quote a title, here and in `gh issue edit`, and write an apostrophe inside it as `'\''`. For a body with several lines, backticks, or `$`, use `--body-file -` with a quoted heredoc (`<<'EOF'`), here and in comments. Otherwise the shell runs or changes parts of the text.
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --limit 1000 --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters. Without `--limit`, it stops at 30 issues and says nothing.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards.
 - **Blocking**: use GitHub's native issue dependencies. Add one with `gh issue create --blocked-by <n>,<n> ...` or `gh issue edit <child> --add-blocked-by <blocker>`. A ticket is unblocked when every blocker is closed. Where native dependencies are not available, put a `Blocked by: #n` line at the top of the dependent issue's body.
+- **A failed create with `--parent` or `--blocked-by`** may already have made the issue, and prints no URL. Before a retry, look for it with `gh issue list --state all --limit 1000`, and add the missing link with `gh issue edit`.
 - **Count open blockers**: `gh api 'repos/{owner}/{repo}/issues/<n>' --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means that work can start). `gh issue view <n> --json blockedBy` also lists closed blockers.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`.
 - **Apply or remove labels**: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`.
@@ -26,6 +27,7 @@ The sub-issue and blocking options need `gh` 2.94 or later.
 
 - **Kind**: apply exactly one of `bug` (something is broken) or `enhancement` (new feature or improvement) to every issue. `documentation` is an optional extra label beside the kind, not a third kind.
 - **State**: apply exactly one triage state label to every open issue. See `docs/agents/triage-labels.md` for the label strings and meanings.
+- **Wayfinder issues**: a map and its child tickets carry their `wayfinder:` label and need no kind or state label.
 - **Initial state**: an issue the maintainers file themselves starts at the state its intake reached. A report from outside starts at `needs-triage`.
 - **Design before code**: an issue that needs a design before code carries `needs-triage` and says so in its body. Move it to `ready-for-agent` when the design is recorded on the issue.
 
