@@ -22,6 +22,7 @@ fixture_data=$fixture_home/.local/share
 fixture_zdotdir=$fixture_home/.config/zsh
 fixture=$tmpdir/pf-glow-markdown-probe.md
 mkdir -p -- $fixture_bin $fixture_data/zi/bin $fixture_zdotdir
+mkdir -m 700 -- $fixture_home/run
 
 for source_file in \
   zshrc.zsh profiles.zsh startup.zsh p10k-fancy.zsh p10k-plain.zsh
@@ -78,10 +79,12 @@ output=$(
   env -i \
     HOME=$fixture_home \
     PATH=/usr/bin:/bin \
+    SSH_CONNECTION=fixture \
     TERM=dumb \
     TERM_PROGRAM=CodexTest \
     WARP_COMPAT=1 \
     XDG_DATA_HOME=$fixture_data \
+    XDG_RUNTIME_DIR=$fixture_home/run \
     ZDOTDIR=$fixture_zdotdir \
     $zsh_bin -fic \
     'source "$1"
