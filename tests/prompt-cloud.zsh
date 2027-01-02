@@ -57,7 +57,7 @@ readonly -a reviewed_segments=(
   google_app_cred         # the local `jq` on the credentials file
   toolbox                 # environment and a local file
   context                 # shell state and environment
-  nordvpn                 # nothing: Powerlevel10k has this segment turned off
+  nordvpn                 # nothing: Powerlevel10k has this segment turned off at the pinned version
   ranger                  # environment
   yazi                    # environment
   nnn                     # environment

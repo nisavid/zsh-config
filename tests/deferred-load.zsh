@@ -2,20 +2,26 @@
 # Zi runs deferred loads in the foreground after the first prompt, so a download
 # there leaves a prompt that does not answer. This test starts zshrc.zsh in an
 # ordinary terminal and fails if a `curl` or `wget` download there keeps a typed
-# command waiting, in Warp or outside it. It also fails if either one starts.
+# command waiting, in Warp or outside it. It also fails if either one is started
+# through `PATH`.
 #
 # It starts the real configuration in an interactive terminal that is neither a
-# login shell nor an SSH session, with every profile on, while `curl` and `wget`
-# hang. A stand-in for Zi, which downloads nothing, evaluates `if:` and runs
+# login shell nor an SSH session, with every tracked profile on, while `curl` and
+# `wget` hang. A stand-in for Zi, which downloads nothing, evaluates `if:` and runs
 # `atinit` and `atload` hooks of the Zi calls that zshrc.zsh makes there, the
 # deferred ones after the first prompt. Then it types a command.
 #
 # It covers only the code that runs in that terminal on the computer that runs
 # the test, not code for a login shell, an SSH session, or another system, nor
-# network calls by `git`, a plugin's own code, or `atclone` and `atpull` hooks.
-# The stand-in runs hooks whether or not the `if:` condition holds. A
+# network calls by a plugin's own code or by `atclone` and `atpull` hooks. It sees
+# `curl` and `wget` only when they are found through `PATH`, and no other network
+# client, such as `git`.
+#
+# The stand-in for Zi evaluates `if:` but ignores the result, and does not read
+# `has:`, so it runs hooks whether or not the `if:` or `has:` condition holds. A
 # hook that cannot run against the stand-ins fails the test. The check for hooks
-# that did not run reads only hooks written directly in their Zi call.
+# that did not run credits each hook to the last `zi` before it, so it is right only
+# for hooks written directly in their Zi call.
 
 emulate -L zsh
 setopt errexit nounset pipefail extended_glob
@@ -26,6 +32,8 @@ readonly terminal=deferred-load
 # A startup may take a while on a slow runner; an answer may not.
 readonly startup_timeout_seconds=30
 readonly answer_timeout_seconds=5
+
+source $repo_root/tests/tracked-profiles.zsh
 
 zmodload zsh/datetime zsh/zpty zsh/zselect
 zmodload -F zsh/files b:zf_ln
@@ -79,6 +87,27 @@ function fail {
   exit 1
 }
 
+# Where Git can read the checkout, require that tests/tracked-profiles.zsh names
+# exactly the tracked profiles. Git must not start a file system monitor that the
+# checkout configures.
+if [[ -e $repo_root/.git ]] && (( $+commands[git] )) &&
+  tracked_files=$(
+    env -i PATH=$PATH GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+      git -C $repo_root -c core.fsmonitor=false ls-files -z -- \
+      ':(glob)profile.d/*.zshenv' ':(glob)profile.d/*.zshrc' 2>/dev/null
+  )
+then
+  typeset -a found_profiles=( ${${(0)tracked_files}#profile.d/} )
+  typeset -a unlisted_profiles=( ${found_profiles:|tracked_profiles} )
+  typeset -a untracked_profiles=( ${tracked_profiles:|found_profiles} )
+  (( ! $#unlisted_profiles )) ||
+    fail "add these tracked profiles to tracked_profiles: ${(j:, :)unlisted_profiles}"
+  (( ! $#untracked_profiles )) ||
+    fail "remove these from tracked_profiles, as Git does not track them: ${(j:, :)untracked_profiles}"
+else
+  print -r -- 'skipped the check of the profile list: Git is missing or cannot read this checkout'
+fi
+
 readonly fixture_home=$tmpdir/home
 readonly fixture_zdotdir=$fixture_home/.config/zsh
 readonly fixture_zi=$fixture_home/.local/share/zi/bin
@@ -95,11 +124,10 @@ for source_file in \
 do
   ln -s -- $repo_root/$source_file $fixture_zdotdir/$source_file
 done
-# Link the profiles without their `.disabled` markers, so that every one is on.
-mkdir -- $fixture_zdotdir/profile.d
-for profile in $repo_root/profile.d/*.zsh(env|rc); do
-  ln -s -- $profile $fixture_zdotdir/profile.d/${profile:t}
-done
+# Link the tracked profiles without their `.disabled` markers, so that every one
+# of them is on.
+link_tracked_profiles $repo_root $fixture_zdotdir ||
+  fail 'could not link the tracked profiles'
 
 # zshrc.zsh asks Zi for `vivid` only where neither it nor `cargo` is installed,
 # so offer every system program but those two.
@@ -312,7 +340,7 @@ check_deferred_load WarpTerminal 1
 
 # The hooks that zshrc.zsh writes, named as in hooks_run, so that a Zi call that
 # this fixture does not reach cannot go unnoticed.
-typeset -aU hooks_written
+typeset -aU hooks_written completion_hooks
 integer line_number=0 zi_line=0
 for line in "${(@f)$(<$repo_root/zshrc.zsh)}"; do
   (( ++line_number ))
@@ -323,6 +351,8 @@ for line in "${(@f)$(<$repo_root/zshrc.zsh)}"; do
     [[ ${(Q)word} != (\!|)(#b)(at(init|load))(|[:=+]*) &&
       $word != (\!|)(#b)(at(init|load))[\'\"\$]* ]] ||
       hooks_written+=( ".zshrc:$zi_line $match[1]" )
+    [[ ${(Q)word} != atload[:=+]##'zicompinit_fast; zicdreplay' ]] ||
+      completion_hooks+=( ".zshrc:$zi_line atload" )
   done
 done
 # All but one run: zshrc.zsh loads system completions by one of two calls,
@@ -330,5 +360,8 @@ done
 typeset -a hooks_missed=( ${hooks_written:|hooks_run} )
 (( $#hooks_missed == 1 )) ||
   fail "$#hooks_missed hooks in zshrc.zsh did not run, not one: ${(j:, :)hooks_missed}"
+typeset -a other_hooks_missed=( ${hooks_missed:|completion_hooks} )
+(( ! $#other_hooks_missed )) ||
+  fail "the hook that did not run is not one that loads system completions: $other_hooks_missed"
 
 print -r -- "deferred load checks passed: ran every hook in zshrc.zsh but $hooks_missed"

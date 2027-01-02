@@ -288,7 +288,9 @@ print -rl -- \
   'PROMPT=__UPSTREAM_SMOKE_PROMPT__' \
   'RPROMPT=' \
   >$fixture_zdotdir/.zshrc
-ln -s -- $repo_root/profile.d $fixture_zdotdir/profile.d
+source $repo_root/tests/tracked-profiles.zsh
+link_tracked_profiles $repo_root $fixture_zdotdir with-markers ||
+  fail 'could not link the tracked profiles'
 
 print -rl -- '#!/usr/bin/env zsh' 'exit 0' >$shim_dir/k9s
 chmod +x $shim_dir/k9s

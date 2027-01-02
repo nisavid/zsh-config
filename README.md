@@ -399,13 +399,14 @@ zsh tests/run.zsh
 
 `tests/deferred-load.zsh` starts `zshrc.zsh` in an ordinary terminal and fails if a
 `curl` or `wget` download there keeps a typed command waiting, in Warp or outside
-it. With every profile on and both programs hanging, a stand-in for Zi that
+it. With every tracked profile on and both programs hanging, a stand-in for Zi that
 downloads nothing runs the `if:` conditions and the `atinit` and `atload` hooks,
-and then the test types a command. It also fails if either program starts. It covers
-only the code that runs in that terminal on the computer that runs the test. Code
-for a login shell, an SSH session, or another system is not covered. Nor are
-network calls by `git`, a plugin's own code, or hooks that run when Zi installs or
-updates.
+and then the test types a command. It also fails if either program is started
+through `PATH`. It covers only the code that runs in that terminal on the computer
+that runs the test. Code for a login shell, an SSH session, or another system is
+not covered. Nor are `curl` or `wget` called by full path, or network calls by
+`git` or any other client, by a plugin's own code, or by hooks that run when Zi
+installs or updates.
 
 `tests/upstream-smoke.zsh` is a separate advisory integration test. It requires
 network access and a PTY-capable Zsh, installs real Zi into a fresh temporary

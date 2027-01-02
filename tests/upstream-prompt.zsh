@@ -23,6 +23,8 @@ readonly answer_timeout_seconds=5
 readonly command_timeout_seconds=10
 readonly project_id=fixture-project-id
 
+source $repo_root/tests/tracked-profiles.zsh
+
 zmodload zsh/datetime zsh/zpty zsh/zselect
 zmodload -F zsh/files b:zf_ln
 tmpdir=$(mktemp -d)
@@ -96,10 +98,12 @@ mkdir -m 700 -- $fixture_home/run
 ln -s -- $repo_root/zshenv.zsh $fixture_zdotdir/.zshenv
 for source_file in \
   zprofile.zsh zshrc.zsh environment.zsh profiles.zsh startup.zsh \
-  p10k-fancy.zsh p10k-plain.zsh profile.d
+  p10k-fancy.zsh p10k-plain.zsh
 do
   ln -s -- $repo_root/$source_file $fixture_zdotdir/$source_file
 done
+link_tracked_profiles $repo_root $fixture_zdotdir with-markers ||
+  fail 'could not link the tracked profiles'
 ln -s -- zprofile.zsh $fixture_zdotdir/.zprofile
 ln -s -- zshrc.zsh $fixture_zdotdir/.zshrc
 

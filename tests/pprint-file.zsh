@@ -9,6 +9,8 @@ tmpdir=$(mktemp -d)
 readonly tmpdir
 trap 'rm -rf -- $tmpdir' EXIT
 
+source $repo_root/tests/tracked-profiles.zsh
+
 function fail {
   print -ru2 -- "pprint-file test failed: $1"
   return 1
@@ -17,8 +19,17 @@ function fail {
 fixture_home=$tmpdir/home
 fixture_bin=$fixture_home/.local/lib/secret-exec/bin
 fixture_data=$fixture_home/.local/share
+fixture_zdotdir=$fixture_home/.config/zsh
 fixture=$tmpdir/pf-glow-markdown-probe.md
-mkdir -p -- $fixture_bin $fixture_data/zi/bin
+mkdir -p -- $fixture_bin $fixture_data/zi/bin $fixture_zdotdir
+
+for source_file in \
+  zshrc.zsh profiles.zsh startup.zsh p10k-fancy.zsh p10k-plain.zsh
+do
+  ln -s -- $repo_root/$source_file $fixture_zdotdir/$source_file
+done
+link_tracked_profiles $repo_root $fixture_zdotdir with-markers ||
+  fail 'could not link the tracked profiles'
 
 print -rl -- \
   "#!$zsh_bin" \
@@ -71,12 +82,12 @@ output=$(
     TERM_PROGRAM=CodexTest \
     WARP_COMPAT=1 \
     XDG_DATA_HOME=$fixture_data \
-    ZDOTDIR=$repo_root \
+    ZDOTDIR=$fixture_zdotdir \
     $zsh_bin -fic \
     'source "$1"
      BAT_PAGER=cat PAGER=false pprint-file "$2"
      print -r -- "GLOB_CAPTURE=$(strip-redirects command echo kept 2\>/tmp/discarded)"' \
-    -- $repo_root/zshrc.zsh $fixture \
+    -- $fixture_zdotdir/zshrc.zsh $fixture \
     2>$tmpdir/stderr
 ) || {
   sed -n '1,160p' $tmpdir/stderr >&2
