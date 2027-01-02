@@ -133,16 +133,34 @@ for shared_shims in $local_bin $local_bin/; do
     fail "the final startup phase must keep the shared $shared_shims after the toolchains"
 done
 
+# Sharing ~/.local/bin leaves the mise entry empty, and it must not reach PATH.
+MISE_SHIMS_DIR=$local_bin
+path=( /usr/bin /bin )
+source $repo_root/startup.zsh zshenv "$OSTYPE"
+[[ :$PATH: != *::* ]] ||
+  fail 'an empty managed folder must stay off PATH'
+
 # PATH takes only absolute folders, even when a relative one exists.
 mkdir -p -- $tmpdir/krew/bin
 cd -q -- $tmpdir
 MISE_SHIMS_DIR=mise-shims
 KREW_ROOT=krew
+BIN_HOME=relative-bin
 path=( /usr/bin /bin )
 source $repo_root/startup.zsh zshenv "$OSTYPE"
 (( ! ${path[(I)mise-shims]} )) ||
   fail 'a relative MISE_SHIMS_DIR must stay off PATH'
 (( ! ${path[(I)krew/bin]} )) ||
   fail 'a relative KREW_ROOT must stay off PATH'
+(( ! ${path[(I)relative-bin]} )) ||
+  fail 'a relative BIN_HOME must stay off PATH'
+
+# mise keeps its own place when it shares a BIN_HOME that stays off PATH.
+cd -q -- $fixture_home
+BIN_HOME=.local/bin
+MISE_SHIMS_DIR=$local_bin
+path=( /usr/bin /bin )
+source $repo_root/startup.zsh zshenv "$OSTYPE"
+expect_mise_order 'a relative BIN_HOME' $local_bin
 
 print -r -- 'path-order checks passed'
