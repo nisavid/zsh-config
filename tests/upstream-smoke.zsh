@@ -7,6 +7,7 @@ readonly repo_root=${0:A:h:h}
 zsh_bin=${commands[zsh]-}
 [[ -z $zsh_bin ]] || zsh_bin=${zsh_bin:A}
 readonly zsh_bin
+source $repo_root/tests/workflow-commands.zsh
 tmpdir=''
 smoke_phase=preflight
 integer smoke_zpty_ready=0
@@ -231,8 +232,12 @@ function print_startup_diagnostics {
   line_count=$(wc -l <"$output")
   (( line_count > 0 )) || line_count=1
   integer first_line=$(( line_count > 240 ? line_count - 239 : 1 ))
+  stop_workflow_commands || return 0
   print -ru2 -- "last startup transcript lines:"
-  sed -n "${first_line},\$p" "$output" >&2
+  sed -n "${first_line},\$p" "$output" >&2 || true
+  # The transcript may not end with a newline.
+  print -ru2
+  resume_workflow_commands
 }
 
 function fail_startup {
@@ -244,8 +249,9 @@ function fail_startup {
 
   drain_startup_output "$name" "$output"
 
-  print_startup_diagnostics "$output"
+  # End the shell before its output is shown; see tests/workflow-commands.zsh.
   zpty -d "$name" || true
+  print_startup_diagnostics "$output"
   fail "$message"
 }
 

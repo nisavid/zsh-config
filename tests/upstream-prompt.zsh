@@ -24,8 +24,9 @@ readonly command_timeout_seconds=10
 readonly project_id=fixture-project-id
 
 source $repo_root/tests/tracked-profiles.zsh
+source $repo_root/tests/workflow-commands.zsh
 
-zmodload zsh/datetime zsh/system zsh/zpty zsh/zselect
+zmodload zsh/datetime zsh/zpty zsh/zselect
 zmodload -F zsh/files b:zf_ln
 tmpdir=$(mktemp -d)
 readonly tmpdir
@@ -63,25 +64,9 @@ trap clean_up EXIT
 # When a signal arrives inside nested functions, zsh skips the EXIT trap.
 trap 'clean_up; exit 1' HUP INT TERM
 
-# Explain the failure on standard error. GitHub Actions reads some printed lines
-# as commands to the runner. The output shown here is only text, so turn those
-# commands off around it. The word that turns them on again is random, and is
-# made after the tested shells have ended.
 function fail {
-  setopt localoptions nomultibyte
-  local random_bytes byte token=
-  if (( ${+GITHUB_ACTIONS} )); then
-    stop_shells
-    sysread -s 16 random_bytes </dev/urandom || true
-    for byte in ${(s::)random_bytes}; do
-      token+=${(l:2::0:)$(( [##16] #byte ))}
-    done
-    if (( $#token != 32 )); then
-      print -ru2 -- 'upstream prompt test failed; its output is not shown, because /dev/urandom could not be read'
-      exit 1
-    fi
-    print -ru2 -- "::stop-commands::$token"
-  fi
+  stop_shells
+  stop_workflow_commands || { print -ru2 -- 'upstream prompt test failed'; exit 1 }
   if [[ -e $started_file ]]; then
     local -a started=(${(f)"$(<$started_file)"})
     print -ru2 -- "started: ${(j:; :)${(@)started#* }}"
@@ -92,7 +77,7 @@ function fail {
     print -ru2
   fi
   print -ru2 -- "upstream prompt test failed: $1"
-  [[ -z $token ]] || print -ru2 -- "::$token::"
+  resume_workflow_commands
   exit 1
 }
 
