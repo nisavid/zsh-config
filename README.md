@@ -392,7 +392,7 @@ with the `zsh/datetime`, `zsh/files`, `zsh/sched`, `zsh/zpty`, and `zsh/zselect`
 modules, Git, and standard Unix tools (`cat`, `chmod`, `cmp`, `cp`, `env`,
 `grep`, `ln`, `mkdir`, `mktemp`, `mv`, `readlink`, `rm`, `rmdir`, `sed`,
 `sleep`, `touch`, `tr`, and `wc`, plus `nproc` and `uname` on Linux). Run all
-nine repository tests through the stable entrypoint:
+ten repository tests through the stable entrypoint:
 
 ```shell
 zsh tests/run.zsh
@@ -463,8 +463,10 @@ The required platform jobs run one fixed commit of Powerlevel10k,
 - Before the move, run `tests/upstream-prompt.zsh` once without network, with
   `UPSTREAM_PROMPT_THEME_DIR` naming a checkout of the new commit.
 
-The check that the commit is on `master` runs in the Ubuntu job, so it stops a merge,
-not the other jobs' runs.
+A separate job checks that the value is a full commit hash and that the commit is on
+`master`. The platform jobs start only after it passes, and the gate fails if it does
+not. Nothing checks the other rules here automatically: whoever reads the changes
+checks them, too.
 
 The platform jobs get no secrets and no permissions beyond reading this repository.
 No workflow here restores a cache while these jobs run outside code, unless that is

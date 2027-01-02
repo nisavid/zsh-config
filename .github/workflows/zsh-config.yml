@@ -66,8 +66,51 @@ jobs:
             esac
           done
 
+  powerlevel10k-commit:
+    name: Powerlevel10k commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The platform jobs wait for this one. Run nothing from the checkout here.
+      - name: Require a full commit hash
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+
+      - name: Check out Powerlevel10k
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: romkatv/powerlevel10k
+          ref: ${{ env.POWERLEVEL10K_COMMIT }}
+          path: .ci/powerlevel10k
+          persist-credentials: false
+
+      - name: Require the set Powerlevel10k commit
+        run: |
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
+
+      - name: Require a commit from Powerlevel10k's master
+        working-directory: .ci/powerlevel10k
+        run: |
+          git fetch --quiet --no-tags --filter=tree:0 origin '+refs/heads/master:refs/remotes/origin/master'
+          git merge-base --is-ancestor HEAD refs/remotes/origin/master || {
+            echo "The checked-out commit is not on Powerlevel10k's master branch." >&2
+            exit 1
+          }
+
   macos:
     name: macOS 15
+    needs: [powerlevel10k-commit]
     runs-on: macos-15
     timeout-minutes: 15
     permissions:
@@ -111,6 +154,7 @@ jobs:
 
   debian:
     name: Debian bookworm minimal
+    needs: [powerlevel10k-commit]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -167,6 +211,7 @@ jobs:
 
   ubuntu:
     name: Ubuntu 24.04
+    needs: [powerlevel10k-commit]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -207,15 +252,6 @@ jobs:
             exit 1
           }
 
-      - name: Require a commit from Powerlevel10k's master
-        working-directory: .ci/powerlevel10k
-        run: |
-          git fetch --quiet --no-tags --filter=tree:0 origin '+refs/heads/master:refs/remotes/origin/master'
-          git merge-base --is-ancestor HEAD refs/remotes/origin/master || {
-            echo "The checked-out commit is not on Powerlevel10k's master branch." >&2
-            exit 1
-          }
-
       - name: Check the prompt with the real Powerlevel10k
         env:
           # Relative: in a container, `github.workspace` is not the path the job sees.
@@ -224,6 +260,7 @@ jobs:
 
   cachyos:
     name: CachyOS amd64
+    needs: [powerlevel10k-commit]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -297,7 +334,7 @@ jobs:
 
   portability-gate:
     name: Startup portability gate
-    needs: [macos, debian, ubuntu, cachyos, startup-portability]
+    needs: [powerlevel10k-commit, macos, debian, ubuntu, cachyos, startup-portability]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 1
