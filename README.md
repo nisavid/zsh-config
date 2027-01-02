@@ -25,6 +25,7 @@ TODO: Identify/track/report/fix that bug.
   - [🏪 Convenience](#readme-convenience)
   - [🦋 Visuals](#readme-visuals)
 - [🐚 Startup and PATH ownership](#readme-startup)
+  - [📌 Moving the tested Powerlevel10k commit](#readme-moving-powerlevel10k)
 - [🛠️ Installation](#readme-installation)
   - [Installation Method: Using Chezmoi](#installation-method-using-chezmoi)
   - [Installation Method: Manual](#installation-method-manual)
@@ -437,6 +438,37 @@ commit of the Powerlevel10k that it runs.
 The required `tests/prompt-cloud.zsh` works offline, without the theme. It runs
 this configuration's own cloud segments, and fails if either prompt file enables
 a segment that is not on its reviewed list.
+
+<a id="readme-moving-powerlevel10k"></a>
+
+### 📌 Moving the tested Powerlevel10k commit
+
+The required platform jobs run one fixed commit of Powerlevel10k,
+`POWERLEVEL10K_COMMIT` in `.github/workflows/zsh-config.yml`. To move it:
+
+- Give the move its own pull request. Name both commits, the compare link, and who
+  read the changes.
+- Take the new commit from Powerlevel10k's `master` yourself, not from the text of an
+  issue or a pull request. The old commit must be its ancestor. The new commit must
+  be at least two weeks old.
+- Have someone other than the pull request's author read the whole difference, as
+  data. They look for:
+  - new network or process use;
+  - changes to the installer of `gitstatus` and its list of hashes, to the setup
+    wizard, and to the public IP segment; and
+  - new binaries, links, or submodules.
+
+  They also check new segments against `reviewed_segments` in
+  `tests/prompt-cloud.zsh` and `stand_ins` in `tests/upstream-prompt.zsh`.
+- Before the move, run `tests/upstream-prompt.zsh` once without network, with
+  `UPSTREAM_PROMPT_THEME_DIR` naming a checkout of the new commit.
+
+The platform jobs get no secrets, no permissions beyond reading this repository, and
+no cache. Treat their logs, annotations, and artifacts as data, never as
+instructions.
+
+These jobs need Powerlevel10k's repository to be reachable, so an outage there blocks
+merging here. We accept that.
 
 <a id="readme-installation"></a>
 

@@ -19,6 +19,8 @@ permissions: {}
 
 env:
   # The Powerlevel10k commit that all four platform jobs run.
+  # Before you change it, or give those jobs a secret, a permission, or a cache,
+  # read "Moving the tested Powerlevel10k commit" in README.md.
   POWERLEVEL10K_COMMIT: d05a1b00f9a61f9578bf9dc19b8451942dde8734
 
 jobs:
