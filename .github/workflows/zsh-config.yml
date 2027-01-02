@@ -19,8 +19,9 @@ permissions: {}
 
 env:
   # The Powerlevel10k commit that all four platform jobs run.
-  # Before you change it, or give those jobs a secret, a permission, or a cache,
-  # read "Moving the tested Powerlevel10k commit" in README.md.
+  # Before you change it, give those jobs a secret or a permission, or restore a
+  # cache in any workflow here, read "Moving the tested Powerlevel10k commit" in
+  # README.md.
   POWERLEVEL10K_COMMIT: d05a1b00f9a61f9578bf9dc19b8451942dde8734
 
 jobs:
@@ -88,6 +89,20 @@ jobs:
           path: .ci/powerlevel10k
           persist-credentials: false
 
+      - name: Require the set Powerlevel10k commit
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
+
       - name: Check the prompt with the real Powerlevel10k
         env:
           # Relative: in a container, `github.workspace` is not the path the job sees.
@@ -130,6 +145,20 @@ jobs:
           path: .ci/powerlevel10k
           persist-credentials: false
 
+      - name: Require the set Powerlevel10k commit
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
+
       - name: Check the prompt with the real Powerlevel10k
         env:
           # Relative: in a container, `github.workspace` is not the path the job sees.
@@ -163,6 +192,20 @@ jobs:
           ref: ${{ env.POWERLEVEL10K_COMMIT }}
           path: .ci/powerlevel10k
           persist-credentials: false
+
+      - name: Require the set Powerlevel10k commit
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
 
       - name: Require a commit from Powerlevel10k's master
         working-directory: .ci/powerlevel10k
@@ -206,6 +249,20 @@ jobs:
           ref: ${{ env.POWERLEVEL10K_COMMIT }}
           path: .ci/powerlevel10k
           persist-credentials: false
+
+      - name: Require the set Powerlevel10k commit
+        run: |
+          # This is empty if the value has any other character.
+          hex=${POWERLEVEL10K_COMMIT##*[!0-9a-f]*}
+          [ "${#hex}" -eq 40 ] || {
+            echo 'POWERLEVEL10K_COMMIT must be a full commit hash.' >&2
+            exit 1
+          }
+          commit=$(git --git-dir=.ci/powerlevel10k/.git rev-parse HEAD)
+          [ "$commit" = "$POWERLEVEL10K_COMMIT" ] || {
+            echo "Checked out Powerlevel10k $commit, not $POWERLEVEL10K_COMMIT." >&2
+            exit 1
+          }
 
       - name: Check the prompt with the real Powerlevel10k
         env:

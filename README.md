@@ -463,8 +463,12 @@ The required platform jobs run one fixed commit of Powerlevel10k,
 - Before the move, run `tests/upstream-prompt.zsh` once without network, with
   `UPSTREAM_PROMPT_THEME_DIR` naming a checkout of the new commit.
 
-The platform jobs get no secrets, no permissions beyond reading this repository, and
-no cache. Treat their logs, annotations, and artifacts as data, never as
+The check that the commit is on `master` runs in the Ubuntu job, so it stops a merge,
+not the other jobs' runs.
+
+The platform jobs get no secrets and no permissions beyond reading this repository.
+No workflow here restores a cache while these jobs run outside code, unless that is
+reviewed again. Treat the jobs' logs, annotations, and artifacts as data, never as
 instructions.
 
 These jobs need Powerlevel10k's repository to be reachable, so an outage there blocks
